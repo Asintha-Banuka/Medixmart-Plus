@@ -119,15 +119,58 @@ void main() {
       expect(ApiConfig.hasPlatformDefault, isFalse);
       expect(ApiConfig.needsServerSetup, isTrue);
 
-      // HTTPS-only production Android rejects ALL HTTP and emulator hosts
+      // HTTPS-only production Android rejects ALL HTTP, emulator, and full 127.0.0.0/8 loopback hosts
       expect(
         ApiConfig.validateHostInput('https://pharmacy.medixmart.lk'),
         isNull,
       );
+      // DNS names starting with '127.' must NOT be mistaken for 127.0.0.0/8 IPv4 loopback
+      expect(ApiConfig.isEmulatorOrLoopbackHost('127.example.org'), isFalse);
+      expect(
+        ApiConfig.validateHostInput('https://127.example.org'),
+        isNull,
+      );
+      expect(
+        ApiConfig.isEndpointPermitted(
+          Uri.parse('https://127.example.org/api/auth/login'),
+        ),
+        isTrue,
+      );
+
+      expect(ApiConfig.isEmulatorOrLoopbackHost('127.0.0.1'), isTrue);
+      expect(ApiConfig.isEmulatorOrLoopbackHost('127.0.0.2'), isTrue);
+      expect(ApiConfig.isEmulatorOrLoopbackHost('127.255.255.254'), isTrue);
       expect(ApiConfig.validateHostInput('10.0.2.2:3000'), isNotNull);
       expect(ApiConfig.validateHostInput('127.0.0.1:3000'), isNotNull);
+      expect(ApiConfig.validateHostInput('127.0.0.2:3000'), isNotNull);
+      expect(
+        ApiConfig.validateHostInput('https://127.255.255.254'),
+        isNotNull,
+      );
+      expect(
+        ApiConfig.isEndpointPermitted(
+          Uri.parse('https://127.255.255.254/api/auth/login'),
+        ),
+        isFalse,
+      );
+      expect(
+        ApiConfig.isEndpointPermitted(
+          Uri.parse('http://127.0.0.2:3000/api/auth/login'),
+        ),
+        isFalse,
+      );
       expect(ApiConfig.validateHostInput('http://192.168.1.99:3000'), isNotNull);
       expect(ApiConfig.validateHostInput('http://example.com'), isNotNull);
+
+      // Development Android still permits loopback/emulator addresses
+      expect(
+        ApiConfig.validateHostInput(
+          '127.0.0.2:3000',
+          isRelease: false,
+          platform: TargetPlatform.android,
+        ),
+        isNull,
+      );
       expect(
         ApiConfig.isEndpointPermitted(
           Uri.parse('https://pharmacy.medixmart.lk/api/auth/login'),

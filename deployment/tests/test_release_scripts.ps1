@@ -155,6 +155,11 @@ Test-Case "Resolve-ValidatedApiHost accepts valid LAN IPv4 and HTTPS pharmacy ho
     Assert-True ($r3.BaseUrl -eq 'https://pharmacy.medixmart.lk:8443/api') "Unexpected BaseUrl: $($r3.BaseUrl)"
     Assert-True (-not $r3.IsCleartext) "HTTPS host should not be cleartext"
     Assert-True ($r3.ApprovedCleartextHost -eq '') "HTTPS host must not set ApprovedCleartextHost"
+
+    # DNS names starting with '127.' must NOT be mistaken for 127.0.0.0/8 IPv4 loopback
+    $r4 = Resolve-ValidatedApiHost -RawHost 'https://127.example.org' -DisallowEmulatorAndLoopback
+    Assert-True ($r4.BaseUrl -eq 'https://127.example.org/api') "Unexpected BaseUrl for 127.example.org: $($r4.BaseUrl)"
+    Assert-True ($r4.Host -eq '127.example.org') "Unexpected host: $($r4.Host)"
 }
 
 Test-Case "Windows and Android build scripts fail fast on malformed -DefaultApiHost (ftp://server)" {
@@ -173,14 +178,15 @@ Test-Case "Windows and Android build scripts fail fast on malformed -DefaultApiH
 # ---------------------------------------------------------------------------
 # 3. Keep Emulator Defaults Out of Production Android APKs
 # ---------------------------------------------------------------------------
-Test-Case "Android production build script rejects missing DefaultApiHost and emulator/loopback addresses" {
+Test-Case "Android production build script rejects missing DefaultApiHost, emulator, and full 127.0.0.0/8 loopback block" {
     $andScript = Join-Path $repoRoot 'deployment\android\build-release.ps1'
 
     $missingRes = Invoke-ChildPowerShellScript -ScriptPath $andScript -Arguments @('-SkipChecks')
     Assert-True ($missingRes.ExitCode -ne 0) "Android script must reject missing DefaultApiHost in production"
     Assert-True ($missingRes.Output -match 'DefaultApiHost is required') "Expected actionable DefaultApiHost required error, got: $($missingRes.Output)"
 
-    foreach ($emuHost in @('10.0.2.2', 'http://10.0.2.2:3000', '127.0.0.1:3000', 'localhost:3000')) {
+    foreach ($emuHost in @('10.0.2.2', 'http://10.0.2.2:3000', '127.0.0.1:3000', '127.0.0.2:3000', 'https://127.255.255.254', 'localhost:3000')) {
+        Assert-Throws -Action { Resolve-ValidatedApiHost -RawHost $emuHost -DisallowEmulatorAndLoopback | Out-Null } -ExpectedPattern 'emulator/loopback'
         $res = Invoke-ChildPowerShellScript -ScriptPath $andScript -Arguments @('-DefaultApiHost', $emuHost, '-SkipChecks')
         Assert-True ($res.ExitCode -ne 0) "Android script must reject $emuHost"
         Assert-True ($res.Output -match 'emulator/loopback') "Expected emulator/loopback error for $emuHost, got: $($res.Output)"

@@ -93,8 +93,27 @@ class ApiConfig {
     return !kIsWeb && isRelease && platform == TargetPlatform.android;
   }
 
+  static List<int>? _tryParseIpv4Octets(String host) {
+    if (!RegExp(r'^[0-9.]+$').hasMatch(host)) return null;
+    final parts = host.split('.');
+    if (parts.length != 4) return null;
+    final octets = <int>[];
+    for (final part in parts) {
+      if (part.isEmpty || part.length > 3) return null;
+      final octet = int.tryParse(part);
+      if (octet == null || octet < 0 || octet > 255) return null;
+      octets.add(octet);
+    }
+    return octets;
+  }
+
   static bool isEmulatorOrLoopbackHost(String host) {
-    return _emulatorAndLoopbackHosts.contains(host.trim().toLowerCase());
+    final normalized = host.trim().toLowerCase();
+    if (_emulatorAndLoopbackHosts.contains(normalized)) {
+      return true;
+    }
+    final ipv4Octets = _tryParseIpv4Octets(normalized);
+    return ipv4Octets != null && ipv4Octets[0] == 127;
   }
 
   static String _extractApprovedHttpHost(String rawHost) {
@@ -240,14 +259,7 @@ class ApiConfig {
   static bool _isValidHostLiteral(String host) {
     if (host.isEmpty || host.length > 253) return false;
     if (RegExp(r'^[0-9.]+$').hasMatch(host)) {
-      final parts = host.split('.');
-      if (parts.length != 4) return false;
-      for (final part in parts) {
-        if (part.isEmpty || part.length > 3) return false;
-        final octet = int.tryParse(part);
-        if (octet == null || octet < 0 || octet > 255) return false;
-      }
-      return true;
+      return _tryParseIpv4Octets(host) != null;
     }
 
     final dnsPattern = RegExp(

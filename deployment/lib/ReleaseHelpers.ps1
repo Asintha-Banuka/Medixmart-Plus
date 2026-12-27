@@ -33,6 +33,35 @@ function Test-ValidHostLiteral {
     return ($HostName -match '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$')
 }
 
+function Test-IsIpv4Loopback {
+    param([Parameter(Mandatory = $true)][string]$HostName)
+
+    if ($HostName -notmatch '^[0-9.]+$') {
+        return $false
+    }
+
+    $parts = $HostName.Split('.')
+    if ($parts.Length -ne 4) {
+        return $false
+    }
+
+    $firstOctet = -1
+    for ($i = 0; $i -lt 4; $i++) {
+        if ($parts[$i].Length -eq 0 -or $parts[$i].Length -gt 3) {
+            return $false
+        }
+        $octet = 0
+        if (-not [int]::TryParse($parts[$i], [ref]$octet) -or $octet -lt 0 -or $octet -gt 255) {
+            return $false
+        }
+        if ($i -eq 0) {
+            $firstOctet = $octet
+        }
+    }
+
+    return ($firstOctet -eq 127)
+}
+
 function Resolve-ValidatedApiHost {
     <#
     .SYNOPSIS
@@ -114,8 +143,8 @@ function Resolve-ValidatedApiHost {
 
     $hostLower = $hostName.ToLowerInvariant()
     if ($DisallowEmulatorAndLoopback) {
-        $blocked = @('10.0.2.2', '127.0.0.1', 'localhost', '::1', '0.0.0.0')
-        if ($blocked -contains $hostLower) {
+        $blocked = @('10.0.2.2', 'localhost', '::1', '0.0.0.0')
+        if (($blocked -contains $hostLower) -or (Test-IsIpv4Loopback -HostName $hostLower)) {
             throw "Invalid DefaultApiHost '$RawHost': emulator/loopback address '$hostLower' cannot be used for production Android APKs. Specify the pharmacy server's LAN IP or HTTPS domain (e.g., 192.168.1.100:3000 or https://pharmacy.medixmart.lk)."
         }
     }
