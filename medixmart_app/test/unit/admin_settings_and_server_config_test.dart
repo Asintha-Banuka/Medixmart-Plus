@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:medixmart_app/config/api_config.dart';
+import 'package:medixmart_app/config/app_release_info.dart';
 import 'package:medixmart_app/models/admin_models.dart';
 import 'package:medixmart_app/providers/admin_workspace_provider.dart';
 import 'package:medixmart_app/providers/auth_provider.dart';
@@ -62,6 +63,72 @@ void main() {
       expect(ApiConfig.validateHostInput('ftp://192.168.1.100'), isNotNull);
       expect(ApiConfig.validateHostInput('http://'), isNotNull);
       expect(ApiConfig.validateHostInput('192.168.1.100:99999'), isNotNull);
+    });
+
+    test(
+        'resolveDefaultBaseUrl applies valid compile-time host and falls back safely',
+        () {
+      expect(
+        ApiConfig.resolveDefaultBaseUrl(configuredHost: ''),
+        ApiConfig.platformDefaultBaseUrl,
+      );
+      expect(
+        ApiConfig.resolveDefaultBaseUrl(configuredHost: '192.168.1.100'),
+        'http://192.168.1.100:3000/api',
+      );
+      expect(
+        ApiConfig.resolveDefaultBaseUrl(configuredHost: '192.168.1.100:4000/'),
+        'http://192.168.1.100:4000/api',
+      );
+      expect(
+        ApiConfig.resolveDefaultBaseUrl(
+          configuredHost: 'https://pharmacy.local:8443/api/',
+        ),
+        'https://pharmacy.local:8443/api',
+      );
+      // Invalid build-time host falls back cleanly to platform default
+      expect(
+        ApiConfig.resolveDefaultBaseUrl(configuredHost: 'ftp://invalid host'),
+        ApiConfig.platformDefaultBaseUrl,
+      );
+    });
+  });
+
+  group('AppReleaseInfo formatting', () {
+    test('formats release, dev, custom, and fallback version labels cleanly',
+        () {
+      expect(
+        AppReleaseInfo.formatVersion(
+          version: '1.0.0',
+          buildNumber: '1',
+          channel: 'release',
+        ),
+        'v1.0.0 (Build 1)',
+      );
+      expect(
+        AppReleaseInfo.formatVersion(
+          version: '1.2.3',
+          buildNumber: '14',
+          channel: 'dev',
+        ),
+        'v1.2.3 (Build 14) · dev',
+      );
+      expect(
+        AppReleaseInfo.formatVersion(
+          version: '1.2.3',
+          buildNumber: '14',
+          channel: 'smoke',
+        ),
+        'v1.2.3 (Build 14) · smoke',
+      );
+      expect(
+        AppReleaseInfo.formatVersion(
+          version: ' ',
+          buildNumber: '',
+        ),
+        'v1.0.0 (Build 1)',
+      );
+      expect(AppReleaseInfo.appName, 'Medixmart Plus');
     });
   });
 

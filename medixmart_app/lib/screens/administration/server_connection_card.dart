@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/api_config.dart';
 import '../../config/app_assets.dart';
+import '../../config/app_release_info.dart';
 import '../../config/app_theme.dart';
 import '../../models/admin_models.dart';
 import '../../models/dashboard_models.dart';
@@ -376,6 +377,27 @@ class _ServerConnectionCardState extends State<ServerConnectionCard> {
                 variant: MmButtonVariant.secondary,
                 size: MmButtonSize.small,
                 onPressed: isTesting ? null : _handleResetDefault,
+              ),
+            ],
+          ),
+          const SizedBox(height: MmSpacing.sm),
+          Row(
+            children: [
+              const Icon(
+                Icons.verified_outlined,
+                size: 13,
+                color: MmColors.textMuted,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '${AppReleaseInfo.appName} · ${AppReleaseInfo.formattedDisplayVersion}',
+                  key: const Key('app_release_version_text'),
+                  style: MmTypography.bodySmall.copyWith(
+                    color: MmColors.textMuted,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ],
           ),

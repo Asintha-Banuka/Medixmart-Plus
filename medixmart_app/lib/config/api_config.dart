@@ -9,12 +9,25 @@ import 'package:flutter/foundation.dart'
 class ApiConfig {
   static const int defaultPort = 3000;
 
-  /// Optional host IP or full URL override (e.g. `192.168.1.100` or
+  /// Optional compile-time default host supplied by release build scripts via
+  /// `--dart-define=MEDIXMART_API_HOST=192.168.1.100:3000`.
+  static const String configuredDefaultHost = String.fromEnvironment(
+    'MEDIXMART_API_HOST',
+    defaultValue: '',
+  );
+
+  /// Whether a valid compile-time pharmacy server host was baked into this build.
+  static bool get hasConfiguredDefaultHost {
+    final trimmed = configuredDefaultHost.trim();
+    return trimmed.isNotEmpty && validateHostInput(trimmed) == null;
+  }
+
+  /// Optional runtime host IP or full URL override (e.g. `192.168.1.100` or
   /// `http://192.168.1.100:3000`).
   static String customHost = '';
 
-  /// Platform default API base URL used when [customHost] is empty.
-  static String get defaultBaseUrl {
+  /// Unconfigured platform fallback API base URL.
+  static String get platformDefaultBaseUrl {
     if (kIsWeb) {
       return 'http://localhost:$defaultPort/api';
     }
@@ -24,6 +37,23 @@ class ApiConfig {
     }
 
     return 'http://127.0.0.1:$defaultPort/api';
+  }
+
+  /// Default API base URL used when [customHost] is empty, preferring a valid
+  /// compile-time [configuredDefaultHost] before falling back to
+  /// [platformDefaultBaseUrl].
+  static String get defaultBaseUrl =>
+      resolveDefaultBaseUrl(configuredHost: configuredDefaultHost);
+
+  /// Resolves the default API base URL for a given compile-time
+  /// [configuredHost], falling back to [platformDefaultBaseUrl] when blank or
+  /// invalid.
+  static String resolveDefaultBaseUrl({String configuredHost = ''}) {
+    final trimmed = configuredHost.trim();
+    if (trimmed.isNotEmpty && validateHostInput(trimmed) == null) {
+      return _normalizeHostToApiUrl(trimmed);
+    }
+    return platformDefaultBaseUrl;
   }
 
   /// Active API base URL taking any saved [customHost] override into account.
@@ -37,6 +67,10 @@ class ApiConfig {
       return defaultBaseUrl;
     }
 
+    return _normalizeHostToApiUrl(trimmed);
+  }
+
+  static String _normalizeHostToApiUrl(String trimmed) {
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
       var normalized = trimmed;
       while (normalized.endsWith('/')) {
