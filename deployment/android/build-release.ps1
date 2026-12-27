@@ -4,22 +4,25 @@
 
 .DESCRIPTION
     Reads the semantic version and build number from medixmart_app/pubspec.yaml,
+    requires and strictly validates a non-emulator/non-loopback -DefaultApiHost
+    for production APKs, scopes Android cleartext HTTP traffic strictly to that
+    single approved pharmacy host (or keeps HTTPS-only when using https://),
     validates medixmart_app/android/key.properties and its referenced release
     keystore, optionally runs flutter analyze and flutter test, builds the
-    release APK with compile-time version and optional pharmacy LAN host, copies
-    the versioned APK into output/releases/android, and writes SHA256SUMS.txt.
+    release APK, copies the versioned APK into output/releases/android, and
+    writes SHA256SUMS.txt.
 
 .PARAMETER DefaultApiHost
-    Optional pharmacy server LAN IP or URL baked into the APK via
-    --dart-define=MEDIXMART_API_HOST (e.g., 192.168.1.100 or 192.168.1.100:3000).
-    Recommended for pharmacy Android tablets so the app connects out of the box
-    while still allowing runtime overrides in Settings -> Client Server Connection.
+    Required for production Android releases. Pharmacy server HTTPS URL or LAN
+    IP:port baked into the APK via --dart-define=MEDIXMART_API_HOST (e.g.,
+    https://pharmacy.medixmart.lk or 192.168.1.100:3000). Rejects emulator and
+    loopback addresses (10.0.2.2, 127.0.0.1, localhost) for production APKs.
 
 .PARAMETER OutputDir
     Target folder for packaged APK artifacts (default: output/releases/android).
 
 .PARAMETER SkipChecks
-    Skip `flutter analyze` and `flutter test` before building.
+    Skip `flutter analyze --no-fatal-infos` and `flutter test` before building.
 
 .PARAMETER AllowDebugSigningForSmokeTest
     Explicitly opt into debug signing for local non-production build verification
@@ -36,6 +39,10 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$repoRoot = (Resolve-Path (Join-Path $scriptDir '..\..')).Path
+. (Join-Path $repoRoot 'deployment\lib\ReleaseHelpers.ps1')
 
 function Invoke-CheckedCommand {
     param(
@@ -57,14 +64,12 @@ function Invoke-CheckedCommand {
     }
 }
 
-$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$repoRoot = (Resolve-Path (Join-Path $scriptDir '..\..')).Path
 $appDir = Join-Path $repoRoot 'medixmart_app'
 $androidDir = Join-Path $appDir 'android'
 $pubspecPath = Join-Path $appDir 'pubspec.yaml'
 $keyPropsPath = Join-Path $androidDir 'key.properties'
 
-if (-not (Test-Path $pubspecPath)) {
+if (-not (Test-Path -LiteralPath $pubspecPath)) {
     throw "Could not locate pubspec.yaml at $pubspecPath"
 }
 
@@ -78,14 +83,23 @@ $appVersion = $versionMatch.Groups[1].Value
 $buildNumber = if ($versionMatch.Groups[2].Success) { $versionMatch.Groups[2].Value } else { '1' }
 $versionTag = "v$appVersion-build$buildNumber"
 
-$trimmedHost = $DefaultApiHost.Trim()
-if ($trimmedHost -ne '' -and $trimmedHost -match '\s') {
-    throw "DefaultApiHost cannot contain whitespace: '$DefaultApiHost'"
+# Validate DefaultApiHost BEFORE invoking Flutter or Gradle
+$validatedHost = $null
+if ([string]::IsNullOrWhiteSpace($DefaultApiHost)) {
+    if (-not $AllowDebugSigningForSmokeTest) {
+        throw "DefaultApiHost is required for production Android APKs so tablets never target the Android emulator address (10.0.2.2). Pass -DefaultApiHost <https://pharmacy.medixmart.lk | 192.168.1.100:3000>."
+    }
+    Write-Warning "No -DefaultApiHost provided for smoke build; the APK will prompt for first-run server setup before login (HTTPS-only)."
+}
+else {
+    $validatedHost = Resolve-ValidatedApiHost `
+        -RawHost $DefaultApiHost `
+        -DisallowEmulatorAndLoopback:(-not $AllowDebugSigningForSmokeTest)
 }
 
 # Validate private signing configuration before invoking Flutter/Gradle
 $hasValidKeystore = $false
-if (Test-Path $keyPropsPath) {
+if (Test-Path -LiteralPath $keyPropsPath) {
     $props = @{}
     foreach ($line in Get-Content -Path $keyPropsPath) {
         $trimmed = $line.Trim()
@@ -109,7 +123,7 @@ if (Test-Path $keyPropsPath) {
         else {
             Join-Path $androidDir $storeFileRaw
         }
-        if (Test-Path $resolvedStore) {
+        if (Test-Path -LiteralPath $resolvedStore) {
             $hasValidKeystore = $true
             Write-Host "Verified release signing config: $keyPropsPath -> $resolvedStore" -ForegroundColor Green
         }
@@ -140,22 +154,30 @@ elseif (-not [System.IO.Path]::IsPathRooted($OutputDir)) {
 }
 
 New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
-$OutputDir = (Resolve-Path $OutputDir).Path
+$OutputDir = (Resolve-Path -LiteralPath $OutputDir).Path
 
 $signingLabel = if ($hasValidKeystore) { 'release keystore' } else { 'DEBUG-SIGNED SMOKE TEST (NOT FOR PRODUCTION)' }
 $channel = if ($hasValidKeystore) { 'release' } else { 'smoke' }
+$approvedCleartextHost = if ($null -ne $validatedHost) { $validatedHost.ApprovedCleartextHost } else { '' }
+$transportPolicyLabel = if ($approvedCleartextHost -ne '') {
+    "HTTPS default + HTTP exception scoped ONLY to $approvedCleartextHost"
+}
+else {
+    'HTTPS only (cleartext HTTP disabled)'
+}
 
 Write-Host "============================================================" -ForegroundColor Green
 Write-Host "Medixmart Plus — Android Release APK Packaging ($versionTag)" -ForegroundColor Green
 Write-Host "Application ID   : lk.medixmart.plus"
 Write-Host "Signing mode     : $signingLabel"
 Write-Host "Output directory : $OutputDir"
-if ($trimmedHost -ne '') {
-    Write-Host "Default API host : $trimmedHost"
+if ($null -ne $validatedHost) {
+    Write-Host "Default API host : $($validatedHost.BaseUrl)"
 }
 else {
-    Write-Host "Default API host : platform default (http://10.0.2.2:3000/api)"
+    Write-Host "Default API host : first-run setup required before login"
 }
+Write-Host "Transport policy : $transportPolicyLabel"
 Write-Host "============================================================" -ForegroundColor Green
 
 if (-not $SkipChecks) {
@@ -169,11 +191,15 @@ $buildArgs = @(
     "--dart-define=MEDIXMART_BUILD_NUMBER=$buildNumber",
     "--dart-define=MEDIXMART_BUILD_CHANNEL=$channel"
 )
-if ($trimmedHost -ne '') {
-    $buildArgs += "--dart-define=MEDIXMART_API_HOST=$trimmedHost"
+if ($null -ne $validatedHost) {
+    $buildArgs += "--dart-define=MEDIXMART_API_HOST=$($validatedHost.RawInput)"
+}
+if ($approvedCleartextHost -ne '') {
+    $buildArgs += "--dart-define=MEDIXMART_APPROVED_HTTP_HOST=$approvedCleartextHost"
 }
 
-$previousGradleFlag = $env:ORG_GRADLE_PROJECT_allowUnsignedDebugSigning
+$previousGradleSigningFlag = $env:ORG_GRADLE_PROJECT_allowUnsignedDebugSigning
+$previousGradleCleartextHost = $env:ORG_GRADLE_PROJECT_approvedCleartextHost
 try {
     if (-not $hasValidKeystore -and $AllowDebugSigningForSmokeTest) {
         Write-Warning "Building with debug signing for local smoke test ONLY. Do NOT distribute to pharmacy devices."
@@ -183,19 +209,33 @@ try {
         Remove-Item Env:ORG_GRADLE_PROJECT_allowUnsignedDebugSigning -ErrorAction SilentlyContinue
     }
 
+    if ($approvedCleartextHost -ne '') {
+        $env:ORG_GRADLE_PROJECT_approvedCleartextHost = $approvedCleartextHost
+    }
+    else {
+        Remove-Item Env:ORG_GRADLE_PROJECT_approvedCleartextHost -ErrorAction SilentlyContinue
+    }
+
     Invoke-CheckedCommand -FilePath 'flutter' -Arguments $buildArgs -WorkingDirectory $appDir
 }
 finally {
-    if ($null -eq $previousGradleFlag) {
+    if ($null -eq $previousGradleSigningFlag) {
         Remove-Item Env:ORG_GRADLE_PROJECT_allowUnsignedDebugSigning -ErrorAction SilentlyContinue
     }
     else {
-        $env:ORG_GRADLE_PROJECT_allowUnsignedDebugSigning = $previousGradleFlag
+        $env:ORG_GRADLE_PROJECT_allowUnsignedDebugSigning = $previousGradleSigningFlag
+    }
+
+    if ($null -eq $previousGradleCleartextHost) {
+        Remove-Item Env:ORG_GRADLE_PROJECT_approvedCleartextHost -ErrorAction SilentlyContinue
+    }
+    else {
+        $env:ORG_GRADLE_PROJECT_approvedCleartextHost = $previousGradleCleartextHost
     }
 }
 
 $sourceApk = Join-Path $appDir 'build\app\outputs\flutter-apk\app-release.apk'
-if (-not (Test-Path $sourceApk)) {
+if (-not (Test-Path -LiteralPath $sourceApk)) {
     throw "Expected release APK not found at $sourceApk"
 }
 
@@ -215,10 +255,10 @@ else {
     "SHA256SUMS-$versionTag-smoke.txt"
 }
 $checksumPath = Join-Path $OutputDir $checksumName
-$hash = (Get-FileHash -Path $destApk -Algorithm SHA256).Hash.ToLowerInvariant()
+$hash = (Get-FileHash -LiteralPath $destApk -Algorithm SHA256).Hash.ToLowerInvariant()
 Set-Content -Path $checksumPath -Value "$hash  $apkFileName" -Encoding ASCII
 
-$sizeMb = [math]::Round((Get-Item $destApk).Length / 1MB, 2)
+$sizeMb = [math]::Round((Get-Item -LiteralPath $destApk).Length / 1MB, 2)
 Write-Host ""
 Write-Host "Android APK packaging complete:" -ForegroundColor Green
 Write-Host "  - $apkFileName ($sizeMb MB)"

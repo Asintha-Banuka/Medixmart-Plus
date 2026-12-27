@@ -23,12 +23,17 @@ Run from the repository root in Windows PowerShell:
 # Standard build (defaults to http://127.0.0.1:3000/api for the pharmacy host PC)
 .\deployment\windows\build-release.ps1
 
-# Optional: bake in a specific pharmacy LAN server IP for secondary Windows terminals
+# Optional: bake in a specific pharmacy LAN server IP or HTTPS URL for secondary Windows terminals
 .\deployment\windows\build-release.ps1 -DefaultApiHost 192.168.1.100:3000
+
+# Optional: explicit portable-only build (skips Inno Setup installer compilation)
+.\deployment\windows\build-release.ps1 -SkipInstaller
 
 # Optional: skip flutter analyze/test when already verified
 .\deployment\windows\build-release.ps1 -SkipChecks
 ```
+
+> **Packaging safety:** Explicit `-DefaultApiHost` values are strictly validated before invoking Flutter (rejecting unsupported schemes, empty hosts, and invalid ports). Portable bundles are staged in an isolated per-run temporary directory cleaned up in a `finally` block so existing folders in `-OutputDir` are never deleted. When Inno Setup (`ISCC.exe`) runs, any pre-existing installer EXE is cleared first and the script fails if a fresh, non-empty installer EXE is not produced.
 
 ### Generated Artifacts (`output/releases/windows/`, git-ignored)
 Version and build numbers are read automatically from `medixmart_app/pubspec.yaml`:

@@ -72,28 +72,32 @@ class _ServerConnectionCardState extends State<ServerConnectionCard> {
 
   Future<void> _handleTestConnection() async {
     final raw = _hostController.text.trim();
-    final validation = ApiConfig.validateHostInput(raw);
+    final provider = context.read<ServerConfigProvider?>();
+    final allowEmpty =
+        provider?.hasDefaultServer ?? ApiConfig.hasPlatformDefault;
+    final validation = ApiConfig.validateHostInput(raw, allowEmpty: allowEmpty);
     if (validation != null) {
       setState(() => _localValidationError = validation);
       return;
     }
     setState(() => _localValidationError = null);
 
-    final provider = context.read<ServerConfigProvider?>();
     if (provider == null) return;
     await provider.testConnection(candidateHost: raw);
   }
 
   Future<void> _handleSaveAddress() async {
     final raw = _hostController.text.trim();
-    final validation = ApiConfig.validateHostInput(raw);
+    final provider = context.read<ServerConfigProvider?>();
+    final allowEmpty =
+        provider?.hasDefaultServer ?? ApiConfig.hasPlatformDefault;
+    final validation = ApiConfig.validateHostInput(raw, allowEmpty: allowEmpty);
     if (validation != null) {
       setState(() => _localValidationError = validation);
       return;
     }
     setState(() => _localValidationError = null);
 
-    final provider = context.read<ServerConfigProvider?>();
     if (provider != null) {
       final ok = await provider.applyCustomHost(raw);
       if (!mounted || !ok) return;
@@ -136,9 +140,17 @@ class _ServerConnectionCardState extends State<ServerConnectionCard> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<ServerConfigProvider?>();
-    final effectiveBaseUrl = provider?.effectiveBaseUrl ?? ApiConfig.baseUrl;
-    final defaultBaseUrl =
+    final rawEffectiveBaseUrl = provider?.effectiveBaseUrl ?? ApiConfig.baseUrl;
+    final effectiveBaseUrl = rawEffectiveBaseUrl.isEmpty
+        ? 'Not configured'
+        : rawEffectiveBaseUrl;
+    final rawDefaultBaseUrl =
         provider?.defaultBaseUrl ?? ApiConfig.defaultBaseUrl;
+    final defaultBaseUrl = rawDefaultBaseUrl.isEmpty
+        ? 'None (enter pharmacy server host)'
+        : rawDefaultBaseUrl;
+    final hasDefaultServer =
+        provider?.hasDefaultServer ?? ApiConfig.hasPlatformDefault;
     final hasCustomHost =
         provider?.hasCustomHost ?? ApiConfig.customHost.trim().isNotEmpty;
     final isTesting = provider?.isTestingConnection ?? false;
@@ -376,7 +388,10 @@ class _ServerConnectionCardState extends State<ServerConnectionCard> {
                 label: 'Reset Default',
                 variant: MmButtonVariant.secondary,
                 size: MmButtonSize.small,
-                onPressed: isTesting ? null : _handleResetDefault,
+                onPressed:
+                    (isTesting || (!hasDefaultServer && !hasCustomHost))
+                        ? null
+                        : _handleResetDefault,
               ),
             ],
           ),

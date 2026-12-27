@@ -42,6 +42,63 @@ val allowUnsignedDebugSigning =
     (project.findProperty("allowUnsignedDebugSigning") as? String)
         ?.equals("true", ignoreCase = true) == true
 
+val approvedCleartextHost =
+    (project.findProperty("approvedCleartextHost") as? String)?.trim().orEmpty()
+
+if (approvedCleartextHost.isNotEmpty()) {
+    val validHostRegex = Regex("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
+    if (!validHostRegex.matches(approvedCleartextHost)) {
+        throw GradleException(
+            "Invalid approvedCleartextHost property '$approvedCleartextHost'. " +
+                "Provide a single hostname or IPv4 address without scheme, port, or whitespace."
+        )
+    }
+    val disallowedEmulatorHosts = setOf("10.0.2.2", "127.0.0.1", "localhost", "0.0.0.0")
+    if (approvedCleartextHost.lowercase() in disallowedEmulatorHosts && !allowUnsignedDebugSigning) {
+        throw GradleException(
+            "approvedCleartextHost cannot be an emulator or loopback address ('$approvedCleartextHost') for production releases."
+        )
+    }
+}
+
+val generatedReleaseNscDir = layout.buildDirectory.dir("generated/res/networkSecurityConfig/release")
+
+val generateReleaseNetworkSecurityConfig by tasks.registering {
+    val hostValue = approvedCleartextHost
+    val outDir = generatedReleaseNscDir
+    inputs.property("approvedCleartextHost", hostValue)
+    outputs.dir(outDir)
+
+    doLast {
+        val xmlDir = outDir.get().asFile.resolve("xml")
+        xmlDir.mkdirs()
+        val xmlFile = xmlDir.resolve("network_security_config.xml")
+        val domainBlock = if (hostValue.isNotEmpty()) {
+            """
+                <domain-config cleartextTrafficPermitted="true">
+                    <domain includeSubdomains="false">$hostValue</domain>
+                </domain-config>
+            """.trimIndent().prependIndent("    ") + "\n"
+        } else {
+            ""
+        }
+        val content = """<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+$domainBlock</network-security-config>
+"""
+        xmlFile.writeText(content, Charsets.UTF_8)
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(generateReleaseNetworkSecurityConfig)
+}
+
 gradle.taskGraph.whenReady {
     val isReleasePackagingTask = allTasks.any { task ->
         task.name.contains("Release", ignoreCase = false) &&
@@ -74,6 +131,14 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+    }
+
+    sourceSets {
+        getByName("release") {
+            if (approvedCleartextHost.isNotEmpty()) {
+                res.srcDir(generatedReleaseNscDir)
+            }
+        }
     }
 
     signingConfigs {

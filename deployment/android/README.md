@@ -46,15 +46,17 @@ This directory contains the reproducible signed Android release APK packaging wo
 Run from the repository root in Windows PowerShell:
 
 ```powershell
-# Recommended: bake in the pharmacy host PC's static LAN IP so tablets work out of the box
+# Production LAN HTTP build (cleartext HTTP scoped ONLY to 192.168.1.100; all other HTTP blocked)
 .\deployment\android\build-release.ps1 -DefaultApiHost 192.168.1.100:3000
 
-# Standard release build (uses Android emulator default until configured in Settings)
-.\deployment\android\build-release.ps1
+# Production HTTPS build (strictly HTTPS-only; zero cleartext exceptions)
+.\deployment\android\build-release.ps1 -DefaultApiHost https://pharmacy.medixmart.lk
 
 # Local non-production smoke build without a keystore (outputs *-debug-signed-smoke.apk)
-.\deployment\android\build-release.ps1 -AllowDebugSigningForSmokeTest -SkipChecks
+.\deployment\android\build-release.ps1 -DefaultApiHost 192.168.1.100:3000 -AllowDebugSigningForSmokeTest -SkipChecks
 ```
+
+> **Production host requirement:** `-DefaultApiHost` is required for production Android APKs and rejects emulator/loopback addresses (`10.0.2.2`, `127.0.0.1`, `localhost`) as well as malformed hosts/ports/schemes before invoking Flutter. If a release APK is ever launched without a baked-in host or saved address, the Login screen automatically prompts for first-run server setup instead of attempting `10.0.2.2`.
 
 ### Generated Artifacts (`output/releases/android/`, git-ignored)
 - `MedixmartPlus-v<version>-build<N>-android-release.apk`
@@ -74,9 +76,9 @@ Run from the repository root in Windows PowerShell:
 ## 5. Networking, Backup Security & Upgrade Behavior
 
 - **Permissions:** `INTERNET` and `ACCESS_NETWORK_STATE` are explicitly declared in `android/app/src/main/AndroidManifest.xml` so release builds communicate over Wi-Fi LAN without depending on debug manifests.
-- **Cleartext LAN policy:** Configured in `android/app/src/main/res/xml/network_security_config.xml` to support runtime-configured pharmacy LAN IPs (`192.168.x.x` / `10.x.x.x` / `172.16–31.x.x`). Once the pharmacy router locks a permanent static IP or TLS certificate, follow the inline comment in `network_security_config.xml` to restrict cleartext traffic to that single host or disable cleartext entirely.
+- **Scoped cleartext policy:** The tracked `android/app/src/main/res/xml/network_security_config.xml` defaults strictly to HTTPS (`cleartextTrafficPermitted="false"`). During release builds targeting a LAN HTTP `-DefaultApiHost` (e.g., `192.168.1.100:3000`), Gradle generates a release-only `network_security_config.xml` that scopes cleartext HTTP strictly to that single approved host while blocking all unrelated HTTP destinations (and both `ApiConfig` and `ApiClient`/`AuthService` enforce the same rule in Dart). HTTPS builds emit zero cleartext exceptions. Debug builds keep a separate `android/app/src/debug/res/xml/network_security_config.xml` limited to local loopback (`10.0.2.2`, `127.0.0.1`, `localhost`).
 - **Data protection & reinstall safety:** `android:allowBackup="false"`, `android:fullBackupContent="false"`, and `res/xml/data_extraction_rules.xml` prevent Google Auto Backup or device transfer from copying JWT tokens or encrypted preferences off the pharmacy device (and prevent `flutter_secure_storage` Keystore decryption errors after reinstall).
-- **In-place upgrades:** Installing a newer `versionCode` APK signed with the **same** release keystore preserves the saved LAN server host and app storage. Uninstalling and reinstalling cleanly resets app storage back to the build-time default host (`MEDIXMART_API_HOST`).
+- **In-place upgrades:** Installing a newer `versionCode` APK signed with the **same** release keystore preserves the saved LAN server host and app storage. Uninstalling and reinstalling cleanly resets app storage back to the build-time default host (`MEDIXMART_API_HOST`), or opens the first-run server setup prompt if none was baked in.
 
 ---
 
