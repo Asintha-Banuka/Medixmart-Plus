@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../config/api_config.dart';
 import '../../config/app_assets.dart';
+import '../../config/app_release_info.dart';
 import '../../config/app_theme.dart';
 import '../../models/admin_models.dart';
 import '../../models/dashboard_models.dart';
@@ -71,28 +72,32 @@ class _ServerConnectionCardState extends State<ServerConnectionCard> {
 
   Future<void> _handleTestConnection() async {
     final raw = _hostController.text.trim();
-    final validation = ApiConfig.validateHostInput(raw);
+    final provider = context.read<ServerConfigProvider?>();
+    final allowEmpty =
+        provider?.hasDefaultServer ?? ApiConfig.hasPlatformDefault;
+    final validation = ApiConfig.validateHostInput(raw, allowEmpty: allowEmpty);
     if (validation != null) {
       setState(() => _localValidationError = validation);
       return;
     }
     setState(() => _localValidationError = null);
 
-    final provider = context.read<ServerConfigProvider?>();
     if (provider == null) return;
     await provider.testConnection(candidateHost: raw);
   }
 
   Future<void> _handleSaveAddress() async {
     final raw = _hostController.text.trim();
-    final validation = ApiConfig.validateHostInput(raw);
+    final provider = context.read<ServerConfigProvider?>();
+    final allowEmpty =
+        provider?.hasDefaultServer ?? ApiConfig.hasPlatformDefault;
+    final validation = ApiConfig.validateHostInput(raw, allowEmpty: allowEmpty);
     if (validation != null) {
       setState(() => _localValidationError = validation);
       return;
     }
     setState(() => _localValidationError = null);
 
-    final provider = context.read<ServerConfigProvider?>();
     if (provider != null) {
       final ok = await provider.applyCustomHost(raw);
       if (!mounted || !ok) return;
@@ -135,9 +140,17 @@ class _ServerConnectionCardState extends State<ServerConnectionCard> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<ServerConfigProvider?>();
-    final effectiveBaseUrl = provider?.effectiveBaseUrl ?? ApiConfig.baseUrl;
-    final defaultBaseUrl =
+    final rawEffectiveBaseUrl = provider?.effectiveBaseUrl ?? ApiConfig.baseUrl;
+    final effectiveBaseUrl = rawEffectiveBaseUrl.isEmpty
+        ? 'Not configured'
+        : rawEffectiveBaseUrl;
+    final rawDefaultBaseUrl =
         provider?.defaultBaseUrl ?? ApiConfig.defaultBaseUrl;
+    final defaultBaseUrl = rawDefaultBaseUrl.isEmpty
+        ? 'None (enter pharmacy server host)'
+        : rawDefaultBaseUrl;
+    final hasDefaultServer =
+        provider?.hasDefaultServer ?? ApiConfig.hasPlatformDefault;
     final hasCustomHost =
         provider?.hasCustomHost ?? ApiConfig.customHost.trim().isNotEmpty;
     final isTesting = provider?.isTestingConnection ?? false;
@@ -375,7 +388,31 @@ class _ServerConnectionCardState extends State<ServerConnectionCard> {
                 label: 'Reset Default',
                 variant: MmButtonVariant.secondary,
                 size: MmButtonSize.small,
-                onPressed: isTesting ? null : _handleResetDefault,
+                onPressed:
+                    (isTesting || (!hasDefaultServer && !hasCustomHost))
+                        ? null
+                        : _handleResetDefault,
+              ),
+            ],
+          ),
+          const SizedBox(height: MmSpacing.sm),
+          Row(
+            children: [
+              const Icon(
+                Icons.verified_outlined,
+                size: 13,
+                color: MmColors.textMuted,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '${AppReleaseInfo.appName} · ${AppReleaseInfo.formattedDisplayVersion}',
+                  key: const Key('app_release_version_text'),
+                  style: MmTypography.bodySmall.copyWith(
+                    color: MmColors.textMuted,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ],
           ),
