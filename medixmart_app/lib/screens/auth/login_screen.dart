@@ -527,60 +527,83 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.dns_outlined,
-                              size: 14,
-                              color: MmColors.textMuted,
-                            ),
-                            const SizedBox(width: MmSpacing.xs),
-                            Expanded(
-                              child: Text(
-                                activeUrl,
-                                style: MmTypography.codeMono.copyWith(
-                                  fontSize: 11,
-                                  color: needsServerSetup
-                                      ? MmColors.textWarning
-                                      : MmColors.textSecondary,
-                                ),
-                                overflow: TextOverflow.ellipsis,
+                      child: LayoutBuilder(
+                        builder: (context, footerBox) {
+                          final textScale =
+                              MediaQuery.textScalerOf(context).scale(14) / 14;
+                          final stackToggle = footerBox.maxWidth <
+                              260 * (textScale > 1.0 ? textScale : 1.0);
+                          final urlRow = Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.dns_outlined,
+                                size: 14,
+                                color: MmColors.textMuted,
                               ),
-                            ),
-                            if (!needsServerSetup)
-                              TextButton(
-                                key: const Key('login_server_toggle_button'),
-                                onPressed: isSubmitting
-                                    ? null
-                                    : () => setState(
-                                          () => _showServerSettings =
-                                              !_showServerSettings,
-                                        ),
-                                style: TextButton.styleFrom(
-                                  foregroundColor: MmColors.textBrand,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: MmSpacing.sm,
-                                    vertical: MmSpacing.xs,
-                                  ),
-                                  minimumSize: Size.zero,
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                ),
+                              const SizedBox(width: MmSpacing.xs),
+                              Flexible(
                                 child: Text(
-                                  _showServerSettings
-                                      ? 'Cancel'
-                                      : 'Change server',
-                                  style: MmTypography.labelSmall.copyWith(
-                                    color: MmColors.textBrand,
+                                  activeUrl,
+                                  style: MmTypography.codeMono.copyWith(
+                                    fontSize: 11,
+                                    color: needsServerSetup
+                                        ? MmColors.textWarning
+                                        : MmColors.textSecondary,
                                   ),
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                          ],
-                        ),
-                        if (showServerPanel) ...[
+                            ],
+                          );
+                          final toggleButton = !needsServerSetup
+                              ? TextButton(
+                                  key: const Key('login_server_toggle_button'),
+                                  onPressed: isSubmitting
+                                      ? null
+                                      : () => setState(
+                                            () => _showServerSettings =
+                                                !_showServerSettings,
+                                          ),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: MmColors.textBrand,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: MmSpacing.sm,
+                                      vertical: MmSpacing.xs,
+                                    ),
+                                    minimumSize: const Size(48, 44),
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.padded,
+                                  ),
+                                  child: Text(
+                                    _showServerSettings
+                                        ? 'Cancel'
+                                        : 'Change server',
+                                    style: MmTypography.labelSmall.copyWith(
+                                      color: MmColors.textBrand,
+                                    ),
+                                  ),
+                                )
+                              : null;
+
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (stackToggle) ...[
+                                urlRow,
+                                if (toggleButton != null)
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: toggleButton,
+                                  ),
+                              ] else
+                                Row(
+                                  children: [
+                                    Expanded(child: urlRow),
+                                    if (toggleButton != null) toggleButton,
+                                  ],
+                                ),
+                              if (showServerPanel) ...[
                           const SizedBox(height: MmSpacing.md),
                           Container(
                             key: const Key('login_server_settings_panel'),
@@ -686,37 +709,30 @@ class _LoginScreenState extends State<LoginScreen> {
                                         isLoading: isTesting,
                                         onPressed: _testServerConnection,
                                       ),
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        if (hasDefaultServer) ...[
-                                          MmButton(
-                                            key: const Key(
-                                              'login_server_reset_button',
-                                            ),
-                                            label: 'Use Default',
-                                            variant: MmButtonVariant.secondary,
-                                            size: MmButtonSize.small,
-                                            onPressed: isTesting
-                                                ? null
-                                                : _resetServerHost,
-                                          ),
-                                          const SizedBox(width: MmSpacing.sm),
-                                        ],
-                                        MmButton(
-                                          key: const Key(
-                                            'login_server_save_button',
-                                          ),
-                                          label: 'Save & Apply',
-                                          leadingIconAsset:
-                                              AppAssets.iconCheckOnBrand,
-                                          variant: MmButtonVariant.primary,
-                                          size: MmButtonSize.small,
-                                          onPressed: isTesting
-                                              ? null
-                                              : _applyServerHost,
+                                    if (hasDefaultServer)
+                                      MmButton(
+                                        key: const Key(
+                                          'login_server_reset_button',
                                         ),
-                                      ],
+                                        label: 'Use Default',
+                                        variant: MmButtonVariant.secondary,
+                                        size: MmButtonSize.small,
+                                        onPressed: isTesting
+                                            ? null
+                                            : _resetServerHost,
+                                      ),
+                                    MmButton(
+                                      key: const Key(
+                                        'login_server_save_button',
+                                      ),
+                                      label: 'Save & Apply',
+                                      leadingIconAsset:
+                                          AppAssets.iconCheckOnBrand,
+                                      variant: MmButtonVariant.primary,
+                                      size: MmButtonSize.small,
+                                      onPressed: isTesting
+                                          ? null
+                                          : _applyServerHost,
                                     ),
                                   ],
                                 ),
@@ -725,16 +741,18 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ],
                       ],
-                    ),
-                  );
-                },
-              ),
-            ],
+                    );
+                  },
+                ),
+              );
+            },
           ),
-        ),
+        ],
       ),
-      ),
-    );
+    ),
+  ),
+  ),
+);
   }
 
   InputDecoration _inputDecoration({
