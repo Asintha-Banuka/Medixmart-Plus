@@ -163,44 +163,50 @@ class _ServerConnectionCardState extends State<ServerConnectionCard> {
       children: [
         if (widget.showHeader) ...[
           // Header
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: MmColors.bgInfoSubtle,
-                  borderRadius: BorderRadius.circular(MmRadius.md),
-                ),
-                child: const Icon(
-                  Icons.dns_outlined,
-                  size: 18,
-                  color: MmColors.textInfo,
-                ),
-              ),
-              const SizedBox(width: MmSpacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Client Server Connection',
-                      style: MmTypography.headingH4,
-                      overflow: TextOverflow.ellipsis,
+          LayoutBuilder(
+            builder: (context, headerBox) {
+              final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+              final stackPill = headerBox.maxWidth <
+                  290 * (textScale > 1.0 ? textScale : 1.0);
+              final titleRow = Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: MmColors.bgInfoSubtle,
+                      borderRadius: BorderRadius.circular(MmRadius.md),
                     ),
-                    const SizedBox(height: MmSpacing.xxs),
-                    Text(
-                      widget.isCompact
-                          ? 'LAN host override'
-                          : 'Local pharmacy LAN host override',
-                      style: MmTypography.bodySmall,
-                      overflow: TextOverflow.ellipsis,
+                    child: const Icon(
+                      Icons.dns_outlined,
+                      size: 18,
+                      color: MmColors.textInfo,
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: MmSpacing.sm),
-              Container(
+                  ),
+                  const SizedBox(width: MmSpacing.sm),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Client Server Connection',
+                          style: MmTypography.headingH4,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: MmSpacing.xxs),
+                        Text(
+                          widget.isCompact
+                              ? 'LAN host override'
+                              : 'Local pharmacy LAN host override',
+                          style: MmTypography.bodySmall,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+              final devicePill = Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: MmSpacing.sm,
                   vertical: 3,
@@ -219,8 +225,27 @@ class _ServerConnectionCardState extends State<ServerConnectionCard> {
                     color: MmColors.textInfo,
                   ),
                 ),
-              ),
-            ],
+              );
+
+              if (stackPill) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    titleRow,
+                    const SizedBox(height: MmSpacing.xs),
+                    devicePill,
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: titleRow),
+                  const SizedBox(width: MmSpacing.sm),
+                  devicePill,
+                ],
+              );
+            },
           ),
           const SizedBox(height: MmSpacing.md),
         ],
@@ -239,14 +264,16 @@ class _ServerConnectionCardState extends State<ServerConnectionCard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: MmSpacing.sm,
+                  runSpacing: MmSpacing.xs,
                   children: [
-                    Expanded(
-                      child: Text(
-                        'ACTIVE API ENDPOINT',
-                        style: MmTypography.labelSmall.copyWith(
-                          color: MmColors.textSecondary,
-                        ),
+                    Text(
+                      'ACTIVE API ENDPOINT',
+                      style: MmTypography.labelSmall.copyWith(
+                        color: MmColors.textSecondary,
                       ),
                     ),
                     StatusBadge(
@@ -371,19 +398,18 @@ class _ServerConnectionCardState extends State<ServerConnectionCard> {
           const SizedBox(height: MmSpacing.md),
 
           // Recovery Footer Row (12px gap matching fixed Figma 91:628 & 91:324)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Text(
-                  'Wrong IP saved? Reset anytime here or on Login.',
-                  style: MmTypography.bodySmall.copyWith(
-                    color: MmColors.textMuted,
-                  ),
+          LayoutBuilder(
+            builder: (context, footerBox) {
+              final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+              final stackFooter = footerBox.maxWidth <
+                  260 * (textScale > 1.0 ? textScale : 1.0);
+              final helperText = Text(
+                'Wrong IP saved? Reset anytime here or on Login.',
+                style: MmTypography.bodySmall.copyWith(
+                  color: MmColors.textMuted,
                 ),
-              ),
-              const SizedBox(width: MmSpacing.md),
-              MmButton(
+              );
+              final resetBtn = MmButton(
                 key: const Key('server_reset_default_button'),
                 label: 'Reset Default',
                 variant: MmButtonVariant.secondary,
@@ -392,8 +418,27 @@ class _ServerConnectionCardState extends State<ServerConnectionCard> {
                     (isTesting || (!hasDefaultServer && !hasCustomHost))
                         ? null
                         : _handleResetDefault,
-              ),
-            ],
+              );
+              if (stackFooter) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    helperText,
+                    const SizedBox(height: MmSpacing.sm),
+                    resetBtn,
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(child: helperText),
+                  const SizedBox(width: MmSpacing.md),
+                  resetBtn,
+                ],
+              );
+            },
           ),
           const SizedBox(height: MmSpacing.sm),
           Row(

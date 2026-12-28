@@ -628,5 +628,220 @@ void main() {
       expect(provider.auditLogs, isEmpty);
       expect(provider.activeTab, AdminWorkspaceTab.staffAndSecurity);
     });
+
+    test(
+        'saveSettings invalidates delayed settings reads and clears loading/refreshing flags',
+        () async {
+      final storage = _InMemoryStorage({
+        AuthProvider.tokenStorageKey: 'admin-jwt-token',
+      });
+
+      final delayedRefreshStarted = Completer<void>();
+      final delayedRefreshCompleter = Completer<http.Response>();
+      var getCount = 0;
+
+      final mockClient = MockClient((request) async {
+        if (request.method == 'GET' &&
+            request.url.path == '/api/admin/settings') {
+          getCount++;
+          if (getCount == 1) {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {
+                  'settings': {
+                    'id': 1,
+                    'pharmacy_name': 'Old',
+                    'default_reorder_level': 10,
+                    'expiry_alert_months': 7,
+                    'currency_code': 'LKR',
+                  },
+                },
+              }),
+              200,
+            );
+          }
+          if (!delayedRefreshStarted.isCompleted) {
+            delayedRefreshStarted.complete();
+          }
+          return delayedRefreshCompleter.future;
+        }
+        if (request.method == 'PUT' &&
+            request.url.path == '/api/admin/settings') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'message': 'Pharmacy settings updated successfully.',
+                'settings': {
+                  'id': 1,
+                  ...body,
+                },
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response('{}', 404);
+      });
+
+      final apiClient = ApiClient(
+        httpClient: mockClient,
+        tokenStorage: storage,
+        baseUrlOverride: 'http://127.0.0.1:3000/api',
+      );
+      final provider = AdminWorkspaceProvider(
+        service: AdminSettingsService(apiClient),
+      );
+
+      // 1. Load initial settings ("Old")
+      await provider.ensureSettingsLoaded();
+      expect(provider.settings?.pharmacyName, 'Old');
+
+      // 2. Start a delayed refreshSettings() that stays in flight
+      final refreshFuture = provider.refreshSettings();
+      await delayedRefreshStarted.future;
+      expect(provider.isRefreshingSettings, isTrue);
+
+      // 3. Complete saveSettings() with "New" before the refresh resolves
+      final saveRes = await provider.saveSettings(
+        provider.settings!.copyWith(pharmacyName: 'New'),
+      );
+      expect(saveRes?.settings.pharmacyName, 'New');
+      expect(provider.settings?.pharmacyName, 'New');
+      expect(provider.isSavingSettings, isFalse);
+      expect(provider.isLoadingSettings, isFalse);
+      expect(provider.isRefreshingSettings, isFalse);
+
+      // 4. Resolve the original delayed fetch with "Old"
+      delayedRefreshCompleter.complete(
+        http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'settings': {
+                'id': 1,
+                'pharmacy_name': 'Old',
+                'default_reorder_level': 10,
+                'expiry_alert_months': 7,
+                'currency_code': 'LKR',
+              },
+            },
+          }),
+          200,
+        ),
+      );
+      await refreshFuture;
+
+      // Saved value survives and both spinner flags remain cleared
+      expect(provider.settings?.pharmacyName, 'New');
+      expect(provider.isLoadingSettings, isFalse);
+      expect(provider.isRefreshingSettings, isFalse);
+      expect(provider.settingsError, isNull);
+    });
+
+    test(
+        'saveSettings clears initial isLoadingSettings when an uncompleted initial fetch resolves late, and blocks concurrent refreshes while saving',
+        () async {
+      final storage = _InMemoryStorage({
+        AuthProvider.tokenStorageKey: 'admin-jwt-token',
+      });
+
+      final initialFetchStarted = Completer<void>();
+      final delayedInitialFetch = Completer<http.Response>();
+      final delayedSave = Completer<http.Response>();
+      var getCount = 0;
+
+      final mockClient = MockClient((request) async {
+        if (request.method == 'GET' &&
+            request.url.path == '/api/admin/settings') {
+          getCount++;
+          if (!initialFetchStarted.isCompleted) {
+            initialFetchStarted.complete();
+          }
+          return delayedInitialFetch.future;
+        }
+        if (request.method == 'PUT' &&
+            request.url.path == '/api/admin/settings') {
+          return delayedSave.future;
+        }
+        return http.Response('{}', 404);
+      });
+
+      final apiClient = ApiClient(
+        httpClient: mockClient,
+        tokenStorage: storage,
+        baseUrlOverride: 'http://127.0.0.1:3000/api',
+      );
+      final provider = AdminWorkspaceProvider(
+        service: AdminSettingsService(apiClient),
+      );
+
+      // Start a delayed initial load
+      final initialFuture = provider.ensureSettingsLoaded();
+      await initialFetchStarted.future;
+      expect(provider.isLoadingSettings, isTrue);
+      expect(getCount, 1);
+
+      // Start saveSettings() while initial load is pending
+      final saveFuture = provider.saveSettings(
+        const PharmacySettingsModel(
+          pharmacyName: 'New',
+          defaultReorderLevel: 12,
+          expiryAlertMonths: 7,
+          currencyCode: 'LKR',
+        ),
+      );
+      expect(provider.isSavingSettings, isTrue);
+
+      // Guard: refreshSettings() and ensureSettingsLoaded() must be no-ops while saving
+      await provider.refreshSettings();
+      await provider.ensureSettingsLoaded();
+      expect(getCount, 1);
+
+      // Complete saveSettings()
+      delayedSave.complete(
+        http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'message': 'Pharmacy settings updated successfully.',
+              'settings': {
+                'id': 1,
+                'pharmacy_name': 'New',
+                'default_reorder_level': 12,
+                'expiry_alert_months': 7,
+                'currency_code': 'LKR',
+              },
+            },
+          }),
+          200,
+        ),
+      );
+      await saveFuture;
+
+      expect(provider.settings?.pharmacyName, 'New');
+      expect(provider.isSavingSettings, isFalse);
+      expect(provider.isLoadingSettings, isFalse);
+      expect(provider.isRefreshingSettings, isFalse);
+
+      // Even if the discarded initial fetch later fails with 500, state stays clean
+      delayedInitialFetch.complete(
+        http.Response(
+          jsonEncode({
+            'success': false,
+            'error': {'code': 'INTERNAL_ERROR', 'message': 'Stale failure'},
+          }),
+          500,
+        ),
+      );
+      await initialFuture;
+
+      expect(provider.settings?.pharmacyName, 'New');
+      expect(provider.isLoadingSettings, isFalse);
+      expect(provider.isRefreshingSettings, isFalse);
+      expect(provider.settingsError, isNull);
+    });
   });
 }
