@@ -124,6 +124,7 @@ class _StaffSecurityScreenState extends State<StaffSecurityScreen> {
       case AdminWorkspaceTab.staffAndSecurity:
         await staffProvider?.refresh();
       case AdminWorkspaceTab.settings:
+        if (workspace?.isSavingSettings == true) return;
         await workspace?.refreshSettings();
       case AdminWorkspaceTab.auditLogs:
         await workspace?.refreshAuditLogs();
@@ -568,6 +569,8 @@ class _StaffSecurityScreenState extends State<StaffSecurityScreen> {
           );
         }
 
+        final isSettingsSavePending = activeTab == AdminWorkspaceTab.settings &&
+            (workspaceProvider?.isSavingSettings ?? false);
         final scrollBody = SingleChildScrollView(
           physics: isAdmin
               ? const AlwaysScrollableScrollPhysics()
@@ -595,6 +598,9 @@ class _StaffSecurityScreenState extends State<StaffSecurityScreen> {
                       key: const Key('admin_refresh_indicator'),
                       color: MmColors.bgBrand,
                       backgroundColor: MmColors.bgSurface,
+                      notificationPredicate: (notification) =>
+                          !isSettingsSavePending &&
+                          defaultScrollNotificationPredicate(notification),
                       onRefresh: () => _handleRefreshCurrentTab(
                         workspace: workspaceProvider,
                         staffProvider: staffProvider,
@@ -630,6 +636,10 @@ class _StaffSecurityScreenState extends State<StaffSecurityScreen> {
             (workspaceProvider.isLoadingAuditLogs ||
                 workspaceProvider.isRefreshingAuditLogs),
     };
+
+    final isRefreshBlocked = isRefreshing ||
+        (activeTab == AdminWorkspaceTab.settings &&
+            (workspaceProvider?.isSavingSettings ?? false));
 
     if (isCompact) {
       return Container(
@@ -700,7 +710,7 @@ class _StaffSecurityScreenState extends State<StaffSecurityScreen> {
                     color: Colors.transparent,
                     child: InkWell(
                       key: const Key('staff_refresh_button'),
-                      onTap: isRefreshing
+                      onTap: isRefreshBlocked
                           ? null
                           : () => _handleRefreshCurrentTab(
                                 workspace: workspaceProvider,
@@ -840,11 +850,13 @@ class _StaffSecurityScreenState extends State<StaffSecurityScreen> {
               variant: MmButtonVariant.secondary,
               size: MmButtonSize.medium,
               isLoading: isRefreshing,
-              onPressed: () => _handleRefreshCurrentTab(
-                workspace: workspaceProvider,
-                staffProvider: staffProvider,
-                activeTab: activeTab,
-              ),
+              onPressed: isRefreshBlocked
+                  ? null
+                  : () => _handleRefreshCurrentTab(
+                        workspace: workspaceProvider,
+                        staffProvider: staffProvider,
+                        activeTab: activeTab,
+                      ),
             ),
           ],
         ],

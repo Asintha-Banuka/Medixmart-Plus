@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:medixmart_app/config/app_theme.dart';
@@ -346,8 +347,12 @@ class _FakeStaffUserService extends StaffUserService {
 class _FakeAdminSettingsService extends AdminSettingsService {
   int settingsFetchCount = 0;
   int auditFetchCount = 0;
+  Future<PharmacySettingsUpdateResult> Function(PharmacySettingsModel)?
+      onUpdateSettings;
 
-  _FakeAdminSettingsService() : super(ApiClient());
+  _FakeAdminSettingsService({
+    this.onUpdateSettings,
+  }) : super(ApiClient());
 
   @override
   Future<PharmacySettingsModel> fetchSettings() async {
@@ -361,6 +366,19 @@ class _FakeAdminSettingsService extends AdminSettingsService {
       defaultReorderLevel: 15,
       expiryAlertMonths: 7,
       currencyCode: 'LKR',
+    );
+  }
+
+  @override
+  Future<PharmacySettingsUpdateResult> updateSettings(
+    PharmacySettingsModel settings,
+  ) async {
+    if (onUpdateSettings != null) {
+      return onUpdateSettings!(settings);
+    }
+    return PharmacySettingsUpdateResult(
+      message: 'Pharmacy settings updated successfully.',
+      settings: settings,
     );
   }
 
@@ -883,6 +901,83 @@ void main() {
       staff.dispose();
       adminWs.dispose();
       pos.dispose();
+      auth.dispose();
+    });
+
+    testWidgets(
+        'Settings pull-to-refresh and header refresh are guarded while saveSettings is pending',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final saveCompleter = Completer<PharmacySettingsUpdateResult>();
+      final auth = await _createAuthenticatedAdminAuth();
+      final staffService = _FakeStaffUserService();
+      final adminService = _FakeAdminSettingsService(
+        onUpdateSettings: (_) => saveCompleter.future,
+      );
+      final staff = StaffUserProvider(service: staffService);
+      final adminWs = AdminWorkspaceProvider(service: adminService)
+        ..setActiveTab(AdminWorkspaceTab.settings);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthProvider>.value(value: auth),
+            ChangeNotifierProvider<StaffUserProvider>.value(value: staff),
+            ChangeNotifierProvider<AdminWorkspaceProvider>.value(
+              value: adminWs,
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const Scaffold(
+              body: StaffSecurityScreen(showMenuButton: true),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(adminService.settingsFetchCount, 1);
+
+      // Start an in-flight save
+      final saveFuture = adminWs.saveSettings(
+        adminWs.settings!.copyWith(pharmacyName: 'New'),
+      );
+      await tester.pump();
+      expect(adminWs.isSavingSettings, isTrue);
+
+      // Swipe down & tap header refresh while saving -> must NOT fetch
+      await tester.fling(
+        find.byType(SingleChildScrollView).first,
+        const Offset(0, 400),
+        1000,
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('staff_refresh_button')));
+      await tester.pump();
+      expect(adminService.settingsFetchCount, 1);
+
+      // Complete save -> saved value persists cleanly
+      saveCompleter.complete(
+        PharmacySettingsUpdateResult(
+          message: 'Saved',
+          settings: adminWs.settings!.copyWith(pharmacyName: 'New'),
+        ),
+      );
+      await saveFuture;
+      await tester.pumpAndSettle();
+
+      expect(adminWs.settings?.pharmacyName, 'New');
+      expect(adminWs.isSavingSettings, isFalse);
+      expect(adminWs.isLoadingSettings, isFalse);
+      expect(adminWs.isRefreshingSettings, isFalse);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      staff.dispose();
+      adminWs.dispose();
       auth.dispose();
     });
   });
