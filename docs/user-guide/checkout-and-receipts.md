@@ -25,6 +25,7 @@ RETURNING id, name, phone, credit_limit, current_balance, is_active;
 Confirm the database name and record the returned customer ID. The row must show credit_limit 100.00, current_balance 0.00 and is_active true. The phone is a synthetic fixture for the training database. If it already exists, use another unused training phone or a fresh training database. Do not reset an existing customer's debt to repeat the exercise. Repeat the stock setup on a fresh training database too.
 
 In Checkout, open the customer assignment dialog and enter the returned **Customer ID**. You can enter the returned name, balance and limit in the optional fields for display. These fields do not create or update the database customer. Use that same ID for Credit and Split. After Credit, the actual balance should be 55.00. If assigning the customer again, use that updated balance. Keep the 100.00 limit.
+
 ## Practice receipts in LKR
 
 These examples show selected receipt fields. Record the actual invoice IDs during training. Start with Training Tablets 500 mg at 20.00 per unit. TRAIN-A has 10 units and expires first. TRAIN-B has 20. Use the customer prepared above, starting with zero debt and a 100.00 limit, for Credit and Split. The receipt displays Added to Credit Balance only when the bill adds a positive credit amount.
