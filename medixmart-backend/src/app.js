@@ -13,6 +13,7 @@ const categoryRoutes = require('./routes/category.routes');
 const medicineRoutes = require('./routes/medicine.routes');
 const alertRoutes = require('./routes/alert.routes');
 const saleRoutes = require('./routes/sale.routes');
+const customerRoutes = require('./routes/customer.routes');
 const jobRoutes = require('./routes/job.routes');
 const adminRoutes = require('./routes/admin.routes');
 const devOnly = require('./middleware/devOnly');
@@ -134,6 +135,7 @@ app.use('/api/categories', categoryRoutes);
 app.use('/api/medicines', medicineRoutes);
 app.use('/api/alerts', alertRoutes);
 app.use('/api/sales', saleRoutes);
+app.use('/api/customers', customerRoutes);
 app.use('/api/jobs', jobRoutes);
 app.use('/api/admin', adminRoutes);
 

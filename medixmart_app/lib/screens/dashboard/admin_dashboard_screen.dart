@@ -34,6 +34,7 @@ import '../../widgets/pos_search_bar.dart';
 import '../../widgets/sidebar_nav_item.dart';
 import '../administration/staff_security_screen.dart';
 import '../alerts/alerts_screen.dart';
+import '../customers/customers_screen.dart';
 import '../medicines/medicines_screen.dart';
 import '../pos/pos_screen.dart';
 import '../suppliers/suppliers_screen.dart';
@@ -507,6 +508,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         item.id == 'checkout' ||
         item.id == 'medicines' ||
         item.id == 'suppliers' ||
+        item.id == 'customers' ||
         item.id == 'receive_batches' ||
         item.id == 'alerts') {
       _selectNavItem(item.id);
@@ -633,6 +635,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               );
             } else if (selectedNavId == 'suppliers') {
               mainArea = SuppliersScreen(
+                showMenuButton: !showPermanentSidebar,
+                onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
+              );
+            } else if (selectedNavId == 'customers') {
+              mainArea = CustomersScreen(
                 showMenuButton: !showPermanentSidebar,
                 onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
               );
