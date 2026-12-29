@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:medixmart_app/screens/credit/outstanding_credit_screen.dart';
 import 'package:medixmart_app/screens/customers/customers_screen.dart';
 import 'package:medixmart_app/services/api_client.dart';
 import 'package:medixmart_app/services/customer_service.dart';
@@ -44,6 +47,25 @@ class _FakeCustomers extends CustomerService {
   Future<List<Map<String, dynamic>>> birthdaysToday() async => [];
 }
 
+class _DelayedPayment extends _FakeCustomers {
+  final completion = Completer<void>();
+  int payments = 0;
+  int reports = 0;
+
+  @override
+  Future<CreditReport> outstandingCredit({String search = ''}) async {
+    reports++;
+    return super.outstandingCredit(search: search);
+  }
+
+  @override
+  Future<void> recordPayment(int id, String amount, String method) async {
+    payments++;
+    await completion.future;
+    await super.recordPayment(id, amount, method);
+  }
+}
+
 void main() {
   testWidgets('customer directory searches and adds a customer', (tester) async {
     final service = _FakeCustomers();
@@ -78,5 +100,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.lastAmount, '25');
     expect(find.text('Total: Rs. 75.00'), findsOneWidget);
+  });
+
+  testWidgets('Back keeps a pending payment open until the report refreshes', (tester) async {
+    final service = _DelayedPayment();
+    await tester.pumpWidget(MaterialApp(home: OutstandingCreditScreen(service: service)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Record payment'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '25');
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(service.payments, 1);
+    expect(service.reports, 1);
+    service.completion.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('Total: Rs. 75.00'), findsOneWidget);
+    expect(service.payments, 1);
+    expect(service.reports, 2);
   });
 }

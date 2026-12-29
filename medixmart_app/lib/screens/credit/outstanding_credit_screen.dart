@@ -121,26 +121,29 @@ class _PaymentDialogState extends State<_PaymentDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text('Record payment · ${widget.customer.name}'),
-    content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      Text('Outstanding: Rs. ${widget.customer.balance.toStringAsFixed(2)}'),
-      TextField(controller: _amount, keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(labelText: 'Amount')),
-      DropdownButton<String>(
-        value: _method,
-        items: const [
-          DropdownMenuItem(value: 'cash', child: Text('Cash')),
-          DropdownMenuItem(value: 'card', child: Text('Card')),
-          DropdownMenuItem(value: 'bank_transfer', child: Text('Bank transfer')),
-        ],
-        onChanged: _saving ? null : (v) => setState(() => _method = v!),
-      ),
-      if (_error != null) Text(_error!),
-    ])),
-    actions: [
-      TextButton(onPressed: _saving ? null : () => Navigator.of(context).pop(), child: const Text('Cancel')),
-      FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'Saving…' : 'Save')),
-    ],
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AlertDialog(
+      title: Text('Record payment · ${widget.customer.name}'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text('Outstanding: Rs. ${widget.customer.balance.toStringAsFixed(2)}'),
+        TextField(controller: _amount, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Amount')),
+        DropdownButton<String>(
+          value: _method,
+          items: const [
+            DropdownMenuItem(value: 'cash', child: Text('Cash')),
+            DropdownMenuItem(value: 'card', child: Text('Card')),
+            DropdownMenuItem(value: 'bank_transfer', child: Text('Bank transfer')),
+          ],
+          onChanged: _saving ? null : (v) => setState(() => _method = v!),
+        ),
+        if (_error != null) Text(_error!),
+      ])),
+      actions: [
+        TextButton(onPressed: _saving ? null : () => Navigator.of(context).pop(), child: const Text('Cancel')),
+        FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'Saving…' : 'Save')),
+      ],
+    ),
   );
 }

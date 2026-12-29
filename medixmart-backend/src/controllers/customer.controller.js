@@ -2,7 +2,7 @@ const db = require('../config/db');
 const { successResponse, paginatedResponse } = require('../utils/response');
 const { ValidationError, NotFoundError, ConflictError } = require('../utils/errors');
 
-const fields = 'id, name, phone, date_of_birth, credit_limit, current_balance, is_active, created_at, updated_at';
+const fields = "id, name, phone, TO_CHAR(date_of_birth, 'YYYY-MM-DD') AS date_of_birth, credit_limit, current_balance, is_active, created_at, updated_at";
 
 function customerId(value) {
   if (!/^[1-9]\d*$/.test(String(value)) || Number(value) > 2147483647) {
