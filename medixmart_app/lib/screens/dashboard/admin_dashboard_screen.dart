@@ -403,6 +403,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     return pos?.isSubmittingSale == true ||
         auth?.isChangingPassword == true ||
         adminWs?.isSavingSettings == true ||
+        adminWs?.isRunningJobAction == true ||
         _shortcutController.hasPendingMutation;
   }
 
@@ -465,6 +466,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             }
             if (ws.auditLogsError != null || !ws.hasLoadedAuditLogs) {
               unawaited(ws.refreshAuditLogs());
+            }
+            if (ws.jobsError != null || !ws.hasLoadedJobs) {
+              unawaited(ws.refreshJobsStatus());
             }
           }
         }
@@ -584,7 +588,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           (provider) => provider?.isChangingPassword == true,
         ) ||
         context.select<AdminWorkspaceProvider?, bool>(
-          (provider) => provider?.isSavingSettings == true,
+          (provider) =>
+              provider?.isSavingSettings == true ||
+              provider?.isRunningJobAction == true,
         );
 
     _syncDashboardLifecycle(
