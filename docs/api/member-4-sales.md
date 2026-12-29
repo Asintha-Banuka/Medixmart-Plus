@@ -12,7 +12,7 @@ POST /api/sales returns HTTP 201. For a cash sale spanning two batches, send
 
 The server derives the cashier from the authenticated user. Without a batch ID, it locks eligible batch rows for update, selects active stock with positive quantity and expiry on or after the database date, and orders by expiry then batch ID. With 10 units in the earliest batch and 20 in the next, the saved lines contain 10 and 5 units respectively. At 20.00 each, the subtotal is 300.00. These examples omit unit_price, so each line uses the selling price of its allocated batch. The Flutter cart supplies unit_price. The current service uses that supplied value for each allocation of the item. When batch prices differ, compare the saved line prices with the cart before reconciling totals. The server applies the bill discount and records the payment and any customer debt in the sale transaction. A rejected checkout rolls back the transaction.
 
-For the next two practice sales, use a registered customer with zero opening debt and a 100.00 limit.
+For the next two practice sales, follow the [test customer setup](../user-guide/checkout-and-receipts.md#prepare-the-test-customer). Use its returned ID in place of customer_id 7 below. Start with zero opening debt and a 100.00 limit.
 
 ```json
 {"customer_id":7,"payment_type":"credit","discount_amount":5,"items":[{"medicine_id":101,"quantity":3}]}
