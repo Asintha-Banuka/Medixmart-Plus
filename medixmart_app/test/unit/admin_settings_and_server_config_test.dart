@@ -1222,5 +1222,241 @@ void main() {
         ),
       );
     });
+
+    test(
+        'JobsObservabilityReportModel derives latestRunTime and latestRunStatusLabel from one canonical execution across live jobs and unsorted logs',
+        () {
+      // 1. Newer live expiryJob success (08:00) + older failed log (06:00) -> 08:00 & Completed
+      final liveNewerSuccess = JobsObservabilityReportModel(
+        activeCount: 1,
+        anyRunning: false,
+        jobs: [
+          RegisteredJobStatusModel(
+            name: 'expiryJob',
+            isScheduled: true,
+            lastRunTime: DateTime.utc(2026, 12, 5, 8, 0),
+            lastRunStatus: 'success',
+          ),
+        ],
+        recentLogs: [
+          JobExecutionLogModel(
+            id: 10,
+            jobName: 'expiryJob',
+            triggerSource: 'cron',
+            status: 'failed',
+            errorMessage: 'Transient DB failure',
+            startedAt: DateTime.utc(2026, 12, 5, 6, 0),
+            completedAt: DateTime.utc(2026, 12, 5, 6, 0, 1),
+          ),
+        ],
+      );
+      expect(liveNewerSuccess.latestRunTime, DateTime.utc(2026, 12, 5, 8, 0));
+      expect(liveNewerSuccess.latestRunStatusLabel, 'Completed');
+
+      // 2. Newer live birthdayJob failure (08:00, no log written) + older expiryJob success log (06:00) -> 08:00 & Failed
+      final liveNewerFailure = JobsObservabilityReportModel(
+        activeCount: 2,
+        anyRunning: false,
+        jobs: [
+          RegisteredJobStatusModel(
+            name: 'expiryJob',
+            isScheduled: true,
+            lastRunTime: DateTime.utc(2026, 12, 5, 6, 0),
+            lastRunStatus: 'success',
+          ),
+          RegisteredJobStatusModel(
+            name: 'birthdayJob',
+            isScheduled: true,
+            lastRunTime: DateTime.utc(2026, 12, 5, 8, 0),
+            lastRunStatus: 'failed',
+          ),
+        ],
+        recentLogs: [
+          JobExecutionLogModel(
+            id: 11,
+            jobName: 'expiryJob',
+            triggerSource: 'cron',
+            status: 'success',
+            startedAt: DateTime.utc(2026, 12, 5, 6, 0),
+            completedAt: DateTime.utc(2026, 12, 5, 6, 0, 1),
+          ),
+        ],
+      );
+      expect(liveNewerFailure.latestRunTime, DateTime.utc(2026, 12, 5, 8, 0));
+      expect(liveNewerFailure.latestRunStatusLabel, 'Failed');
+
+      // 3. Unsorted recentLogs (ascending) -> selects newest timestamped log for global & per-job lookup
+      final unsortedLogs = JobsObservabilityReportModel(
+        activeCount: 1,
+        anyRunning: false,
+        jobs: const [],
+        recentLogs: [
+          JobExecutionLogModel(
+            id: 1,
+            jobName: 'expiryJob',
+            triggerSource: 'cron',
+            status: 'failed',
+            startedAt: DateTime.utc(2026, 12, 4, 6, 0),
+            completedAt: DateTime.utc(2026, 12, 4, 6, 0, 1),
+          ),
+          JobExecutionLogModel(
+            id: 2,
+            jobName: 'expiryJob',
+            triggerSource: 'cron',
+            status: 'success',
+            startedAt: DateTime.utc(2026, 12, 5, 6, 0),
+            completedAt: DateTime.utc(2026, 12, 5, 6, 0, 1),
+          ),
+        ],
+      );
+      expect(unsortedLogs.latestRunTime, DateTime.utc(2026, 12, 5, 6, 0, 1));
+      expect(unsortedLogs.latestRunStatusLabel, 'Completed');
+      expect(unsortedLogs.latestLogForJob('expiryJob')?.id, 2);
+
+      // 4. Running state retains precedence even when older logs exist
+      final runningReport = JobsObservabilityReportModel(
+        activeCount: 1,
+        anyRunning: true,
+        jobs: [
+          RegisteredJobStatusModel(
+            name: 'expiryJob',
+            isScheduled: true,
+            isRunning: true,
+            lastRunTime: DateTime.utc(2026, 12, 5, 6, 0),
+            lastRunStatus: 'running',
+          ),
+        ],
+        recentLogs: [
+          JobExecutionLogModel(
+            id: 12,
+            jobName: 'expiryJob',
+            triggerSource: 'cron',
+            status: 'failed',
+            startedAt: DateTime.utc(2026, 12, 4, 6, 0),
+          ),
+        ],
+      );
+      expect(runningReport.latestRunStatusLabel, 'Running');
+    });
+
+    test(
+        'AdminWorkspaceProvider clears lastManualExpiryRun when newer server telemetry arrives and releases lock on manual sweep failure',
+        () async {
+      final storage = _InMemoryStorage({
+        AuthProvider.tokenStorageKey: 'admin-jwt-token',
+      });
+      var serverExpiryTimeIso = '2026-12-05T06:00:00.000Z';
+      var failLowStock = false;
+
+      final mockClient = MockClient((request) async {
+        if (request.method == 'GET' && request.url.path == '/api/jobs/status') {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'activeCount': 1,
+                'anyRunning': false,
+                'jobs': {
+                  'expiryJob': {
+                    'isScheduled': true,
+                    'isRunning': false,
+                    'cronExpression': '0 6 * * *',
+                    'timezone': 'Asia/Colombo',
+                    'expiryWindowMonths': 7,
+                    'lastRunTime': serverExpiryTimeIso,
+                    'lastRunStatus': 'success',
+                    'lastRunStats': {
+                      'expired_alerts_created': 0,
+                      'warning_alerts_created': 1,
+                      'alerts_auto_resolved': 0,
+                    },
+                  },
+                },
+                'recentLogs': const [],
+              },
+            }),
+            200,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/alerts/generate-expiry') {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'message': 'Expiry check complete.',
+                'stats': {
+                  'expired_alerts_created': 2,
+                  'warning_alerts_created': 3,
+                  'alerts_auto_resolved': 1,
+                },
+              },
+            }),
+            200,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/alerts/generate-low-stock') {
+          if (failLowStock) {
+            return http.Response(
+              jsonEncode({
+                'success': false,
+                'error': {
+                  'code': 'INTERNAL_ERROR',
+                  'message': 'Low-stock scan failed on server.',
+                },
+              }),
+              500,
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'message': 'Low-stock check completed.',
+                'stats': {
+                  'medicines_checked': 10,
+                  'low_stock_alerts_created': 1,
+                  'low_stock_alerts_resolved': 0,
+                },
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response('{}', 404);
+      });
+
+      final apiClient = ApiClient(
+        httpClient: mockClient,
+        tokenStorage: storage,
+        baseUrlOverride: 'http://127.0.0.1:3000/api',
+      );
+      final provider = AdminWorkspaceProvider(
+        service: AdminSettingsService(apiClient),
+        alertService: AlertService(apiClient),
+        clock: () => DateTime.utc(2026, 12, 5, 10, 0),
+      );
+
+      await provider.runManualExpiryCheck();
+      expect(provider.lastManualExpiryRun, isNotNull);
+
+      // Server now reports a newer scheduled run at 12:00 UTC -> manual snapshot cleared
+      serverExpiryTimeIso = '2026-12-05T12:00:00.000Z';
+      await provider.refreshJobsStatus();
+      expect(provider.lastManualExpiryRun, isNull);
+
+      // Failed manual sweep rethrows and releases concurrency lock
+      failLowStock = true;
+      await expectLater(
+        () => provider.runManualLowStockScan(),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.message, 'message', 'Low-stock scan failed on server.'),
+        ),
+      );
+      expect(provider.isRunningLowStockScan, isFalse);
+      expect(provider.isRunningJobAction, isFalse);
+    });
   });
 }

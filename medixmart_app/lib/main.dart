@@ -153,7 +153,7 @@ class _MedixmartAppState extends State<MedixmartApp> {
           service: _adminSettingsService,
           alertService: _alertService,
           onAlertEngineCompleted: () {
-            unawaited(_alertProvider.refreshDashboardPreview());
+            unawaited(_alertProvider.syncAfterAlertMutation());
             _dashboardProvider.markDirty();
           },
         );

@@ -403,7 +403,7 @@ class _FakeAdminSettingsService extends AdminSettingsService {
   @override
   Future<JobsObservabilityReportModel> fetchJobsStatus() async {
     return JobsObservabilityReportModel(
-      activeCount: 1,
+      activeCount: 2,
       anyRunning: false,
       jobs: [
         RegisteredJobStatusModel(
@@ -420,6 +420,15 @@ class _FakeAdminSettingsService extends AdminSettingsService {
             'warning_alerts_created': 4,
             'alerts_auto_resolved': 2,
           },
+        ),
+        RegisteredJobStatusModel(
+          name: 'birthdayJob',
+          isScheduled: true,
+          isRunning: false,
+          cronExpression: '0 8 * * *',
+          timezone: 'Asia/Colombo',
+          lastRunTime: DateTime(2026, 12, 5, 8, 0),
+          lastRunStatus: 'success',
         ),
       ],
       recentLogs: [

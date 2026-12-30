@@ -517,8 +517,14 @@ class JobExecutionLogModel {
   bool get isRunning => status == 'running';
   bool get isSkipped => status == 'skipped';
 
+  /// Canonical execution timestamp preferring [completedAt] over [startedAt].
+  DateTime? get effectiveTimestamp => completedAt ?? startedAt;
+
   String get formattedStartedAt =>
       _formatJobTimestamp(startedAt ?? completedAt);
+
+  String get formattedEffectiveTimestamp =>
+      _formatJobTimestamp(effectiveTimestamp);
 
   String get formattedDuration {
     final ms = durationMs;
@@ -643,39 +649,119 @@ class JobsObservabilityReportModel {
   int get skippedLogCount => recentLogs.where((l) => l.isSkipped).length;
   int get runningLogCount => recentLogs.where((l) => l.isRunning).length;
 
-  /// Latest run timestamp across registered jobs and recent logs.
-  DateTime? get latestRunTime {
-    DateTime? best;
+  /// Resolves a single canonical latest execution across registered jobs and
+  /// persisted execution logs so [latestRunTime] and [latestRunStatusLabel]
+  /// always describe the same run (even when logs are unsorted or a live job
+  /// such as `birthdayJob` or a log-write-failed `expiryJob` is newer).
+  ({DateTime? timestamp, String status}) get _latestExecution {
+    DateTime? bestTime;
+    String bestStatus = 'idle';
+
     for (final job in jobs) {
       final dt = job.lastRunTime;
-      if (dt != null && (best == null || dt.isAfter(best))) {
-        best = dt;
+      if (dt == null) continue;
+      final status = job.lastRunStatus;
+      if (bestTime == null ||
+          dt.isAfter(bestTime) ||
+          (dt.isAtSameMomentAs(bestTime) &&
+              bestStatus == 'idle' &&
+              status != 'idle')) {
+        bestTime = dt;
+        bestStatus = status;
       }
     }
+
     for (final log in recentLogs) {
-      final dt = log.completedAt ?? log.startedAt;
-      if (dt != null && (best == null || dt.isAfter(best))) {
-        best = dt;
+      final dt = log.effectiveTimestamp;
+      if (dt == null) continue;
+      final status = log.status;
+      if (bestTime == null ||
+          dt.isAfter(bestTime) ||
+          (dt.isAtSameMomentAs(bestTime) &&
+              bestStatus == 'idle' &&
+              status.isNotEmpty)) {
+        bestTime = dt;
+        bestStatus = status;
+      }
+    }
+
+    if (bestTime == null) {
+      for (final job in jobs) {
+        if (job.lastRunStatus.isNotEmpty && job.lastRunStatus != 'idle') {
+          bestStatus = job.lastRunStatus;
+          break;
+        }
+      }
+      if (bestStatus == 'idle') {
+        for (final log in recentLogs) {
+          if (log.status.isNotEmpty) {
+            bestStatus = log.status;
+            break;
+          }
+        }
+      }
+    }
+
+    return (timestamp: bestTime, status: bestStatus);
+  }
+
+  /// Latest run timestamp across registered jobs and recent logs.
+  DateTime? get latestRunTime => _latestExecution.timestamp;
+
+  /// Status label for the latest scheduled run (`Completed`, `Failed`,
+  /// `Running`, `Skipped`, or `Idle`), derived from the same execution as
+  /// [latestRunTime] while preserving live running-state precedence.
+  String get latestRunStatusLabel {
+    if (anyRunning || jobs.any((j) => j.isRunning)) return 'Running';
+    switch (_latestExecution.status) {
+      case 'success':
+        return 'Completed';
+      case 'failed':
+        return 'Failed';
+      case 'skipped':
+        return 'Skipped';
+      case 'running':
+        return 'Running';
+      default:
+        return 'Idle';
+    }
+  }
+
+  /// Returns the most recent persisted execution log for [jobName] by
+  /// [JobExecutionLogModel.effectiveTimestamp], regardless of list ordering.
+  JobExecutionLogModel? latestLogForJob(String jobName) {
+    JobExecutionLogModel? best;
+    DateTime? bestTime;
+    for (final log in recentLogs) {
+      if (log.jobName != jobName) continue;
+      final dt = log.effectiveTimestamp;
+      if (best == null) {
+        best = log;
+        bestTime = dt;
+      } else if (dt != null && (bestTime == null || dt.isAfter(bestTime))) {
+        best = log;
+        bestTime = dt;
       }
     }
     return best;
   }
 
-  /// Status label for the latest scheduled run (`Completed`, `Failed`, `Running`, `Idle`).
-  String get latestRunStatusLabel {
-    if (anyRunning || jobs.any((j) => j.isRunning)) return 'Running';
-    if (recentLogs.isNotEmpty) {
-      final latest = recentLogs.first;
-      if (latest.isSuccess) return 'Completed';
-      if (latest.isFailed) return 'Failed';
-      if (latest.isSkipped) return 'Skipped';
-      if (latest.isRunning) return 'Running';
-    }
+  /// Returns the latest server-known timestamp for [jobName] across live job
+  /// status and persisted execution logs.
+  DateTime? latestTimestampForJob(String jobName) {
+    DateTime? best;
     for (final job in jobs) {
-      if (job.lastRunStatus == 'success') return 'Completed';
-      if (job.lastRunStatus == 'failed') return 'Failed';
+      if (job.name != jobName) continue;
+      final dt = job.lastRunTime;
+      if (dt != null && (best == null || dt.isAfter(best))) {
+        best = dt;
+      }
     }
-    return 'Idle';
+    final logTime = latestLogForJob(jobName)?.effectiveTimestamp;
+    if (logTime != null && (best == null || logTime.isAfter(best))) {
+      best = logTime;
+    }
+    return best;
   }
 
   /// Distinct job names appearing across registered jobs and recent logs.

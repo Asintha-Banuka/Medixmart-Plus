@@ -41,34 +41,39 @@ class ScheduledJobsView extends StatefulWidget {
 class _ScheduledJobsViewState extends State<ScheduledJobsView> {
   final _searchController = TextEditingController();
   final _searchFocusNode = FocusNode();
+  AdminWorkspaceProvider? _observedProvider;
   VoidCallback? _unregisterShortcuts;
   bool _loadQueued = false;
 
-  static const List<({String code, String label})> _desktopStatusFilters = [
+  static const List<({String code, String label})> _statusFilters = [
     (code: 'ALL', label: 'All'),
     (code: 'success', label: 'Success'),
     (code: 'failed', label: 'Failed'),
     (code: 'running', label: 'Running'),
     (code: 'skipped', label: 'Skipped'),
-  ];
-
-  static const List<({String code, String label})> _mobileStatusFilters = [
-    (code: 'ALL', label: 'All'),
-    (code: 'success', label: 'Success'),
-    (code: 'failed', label: 'Failed'),
-    (code: 'skipped', label: 'Skipped'),
-    (code: 'running', label: 'Running'),
   ];
 
   @override
   void initState() {
     super.initState();
+    final initialQuery =
+        context.read<AdminWorkspaceProvider?>()?.jobSearchQuery ?? '';
+    if (initialQuery.isNotEmpty) {
+      _searchController.text = initialQuery;
+    }
     _scheduleLoad();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final provider = context.read<AdminWorkspaceProvider?>();
+    if (_observedProvider != provider) {
+      _observedProvider?.removeListener(_handleProviderChanged);
+      _observedProvider = provider;
+      _observedProvider?.addListener(_handleProviderChanged);
+      _syncSearchController(provider?.jobSearchQuery ?? '');
+    }
     _scheduleLoad();
     _unregisterShortcuts?.call();
     _unregisterShortcuts = MmShortcutScope.maybeOf(context)?.register(
@@ -82,6 +87,21 @@ class _ScheduledJobsViewState extends State<ScheduledJobsView> {
         },
       ),
     );
+  }
+
+  void _handleProviderChanged() {
+    if (!mounted) return;
+    _syncSearchController(_observedProvider?.jobSearchQuery ?? '');
+  }
+
+  void _syncSearchController(String query) {
+    if (_searchController.text != query &&
+        (query.isEmpty || !_searchFocusNode.hasFocus)) {
+      _searchController.value = TextEditingValue(
+        text: query,
+        selection: TextSelection.collapsed(offset: query.length),
+      );
+    }
   }
 
   void _scheduleLoad() {
@@ -104,6 +124,7 @@ class _ScheduledJobsViewState extends State<ScheduledJobsView> {
 
   @override
   void dispose() {
+    _observedProvider?.removeListener(_handleProviderChanged);
     _unregisterShortcuts?.call();
     _searchController.dispose();
     _searchFocusNode.dispose();
@@ -117,7 +138,11 @@ class _ScheduledJobsViewState extends State<ScheduledJobsView> {
     try {
       final result = await provider.runManualExpiryCheck();
       if (!mounted) return;
-      if (result.totalChanges == 0) {
+      if (provider.jobsError != null) {
+        widget.onErrorMessage(
+          'Expiry check complete, but scheduler status refresh failed. Tap Retry to reload.',
+        );
+      } else if (result.totalChanges == 0) {
         widget.onSuccessMessage('Expiry check complete — no new alerts.');
       } else {
         widget.onSuccessMessage(
@@ -142,7 +167,11 @@ class _ScheduledJobsViewState extends State<ScheduledJobsView> {
     try {
       final result = await provider.runManualLowStockScan();
       if (!mounted) return;
-      if (result.totalChanges == 0) {
+      if (provider.jobsError != null) {
+        widget.onErrorMessage(
+          'Low-stock scan complete, but scheduler status refresh failed. Tap Retry to reload.',
+        );
+      } else if (result.totalChanges == 0) {
         widget.onSuccessMessage(
           'Low-stock scan complete: ${result.medicinesChecked} medicines checked — no alert changes.',
         );
@@ -163,15 +192,18 @@ class _ScheduledJobsViewState extends State<ScheduledJobsView> {
     }
   }
 
-  String _formatLatestRunHeadline(DateTime? dt) {
+  String _formatLatestRunHeadline(DateTime? dt, {required DateTime now}) {
     if (dt == null) return 'Not run yet';
     final local = dt.toLocal();
-    final now = DateTime.now();
-    final isToday = local.year == now.year &&
-        local.month == now.month &&
-        local.day == now.day;
+    final nowLocal = now.toLocal();
+    final isToday = local.year == nowLocal.year &&
+        local.month == nowLocal.month &&
+        local.day == nowLocal.day;
     if (isToday) {
       return 'Today, ${MmFormatters.time24(local)}';
+    }
+    if (local.year != nowLocal.year) {
+      return '${MmFormatters.dayMonthYear(local)}, ${MmFormatters.time24(local)}';
     }
     return '${MmFormatters.dayMonth(local)}, ${MmFormatters.time24(local)}';
   }
@@ -270,11 +302,24 @@ class _ScheduledJobsViewState extends State<ScheduledJobsView> {
           const SizedBox(height: MmSpacing.md),
         ],
 
+        if (provider.jobsError != null && provider.jobsReport != null) ...[
+          _buildInlineRefreshErrorBanner(
+            provider: provider,
+            message: provider.jobsError!,
+            isCompact: isCompact,
+          ),
+          const SizedBox(height: MmSpacing.md),
+        ],
+
         // Section 1: Scheduler Overview Strip
         if (isCompact)
           _buildMobileSummaryStrip(report)
         else
-          _buildDesktopSummaryStrip(report, effectiveScale: effectiveScale),
+          _buildDesktopSummaryStrip(
+            report,
+            now: provider.currentTime,
+            effectiveScale: effectiveScale,
+          ),
 
         SizedBox(height: isCompact ? MmSpacing.md : MmSpacing.lg),
 
@@ -306,12 +351,101 @@ class _ScheduledJobsViewState extends State<ScheduledJobsView> {
     );
   }
 
+  Widget _buildInlineRefreshErrorBanner({
+    required AdminWorkspaceProvider provider,
+    required String message,
+    required bool isCompact,
+  }) {
+    final retryDisabled =
+        provider.isRunningJobAction || provider.isRefreshingJobs;
+    final retryButton = MmButton(
+      key: const Key('jobs_refresh_error_retry_button'),
+      label: 'Retry',
+      variant: MmButtonVariant.secondary,
+      size: MmButtonSize.small,
+      onPressed: retryDisabled ? null : () => provider.refreshJobsStatus(),
+    );
+
+    return Container(
+      key: const Key('jobs_refresh_error_banner'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: MmSpacing.lg,
+        vertical: MmSpacing.md,
+      ),
+      decoration: BoxDecoration(
+        color: MmColors.bgDangerSubtle,
+        borderRadius: BorderRadius.circular(MmRadius.md),
+        border: Border.all(
+          color: MmColors.borderDanger,
+          width: MmElevation.strokeThin,
+        ),
+      ),
+      child: isCompact
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 1),
+                      child: Icon(
+                        Icons.error_outline_rounded,
+                        size: 18,
+                        color: MmColors.textDanger,
+                      ),
+                    ),
+                    const SizedBox(width: MmSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        'Showing last loaded status — refresh failed: $message',
+                        style: MmTypography.bodySmall.copyWith(
+                          color: MmColors.textDanger,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: MmSpacing.sm),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    child: retryButton,
+                  ),
+                ),
+              ],
+            )
+          : Row(
+              children: [
+                const Icon(
+                  Icons.error_outline_rounded,
+                  size: 18,
+                  color: MmColors.textDanger,
+                ),
+                const SizedBox(width: MmSpacing.sm),
+                Expanded(
+                  child: Text(
+                    'Showing last loaded status — refresh failed: $message',
+                    style: MmTypography.bodySmall.copyWith(
+                      color: MmColors.textDanger,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: MmSpacing.md),
+                retryButton,
+              ],
+            ),
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Section 1: Overview Summary Strips
   // ---------------------------------------------------------------------------
 
   Widget _buildDesktopSummaryStrip(
     JobsObservabilityReportModel report, {
+    required DateTime now,
     required double effectiveScale,
   }) {
     final runningCount = report.runningJobCount;
@@ -342,7 +476,7 @@ class _ScheduledJobsViewState extends State<ScheduledJobsView> {
         iconBgColor: MmColors.bgInfoSubtle,
         iconColor: MmColors.textInfo,
         label: 'LAST SCHEDULED RUN',
-        value: _formatLatestRunHeadline(report.latestRunTime),
+        value: _formatLatestRunHeadline(report.latestRunTime, now: now),
         subtitle: report.latestRunStatusLabel,
       ),
       _SchedulerSummaryCard(
@@ -426,25 +560,27 @@ class _ScheduledJobsViewState extends State<ScheduledJobsView> {
     required bool useTwoColCards,
   }) {
     final cards = <Widget>[];
+    final hasExpiryJob = report.jobs.any((job) => job.isExpiryJob);
 
-    if (report.jobs.isEmpty) {
+    for (final job in report.jobs) {
       cards.add(
+        _buildRegisteredJobCard(
+          provider: provider,
+          report: report,
+          job: job,
+          isCompact: isCompact,
+        ),
+      );
+    }
+
+    if (!hasExpiryJob) {
+      cards.insert(
+        0,
         _buildExpiryFallbackCard(
           provider: provider,
           isCompact: isCompact,
         ),
       );
-    } else {
-      for (final job in report.jobs) {
-        cards.add(
-          _buildRegisteredJobCard(
-            provider: provider,
-            report: report,
-            job: job,
-            isCompact: isCompact,
-          ),
-        );
-      }
     }
 
     cards.add(
@@ -503,47 +639,82 @@ class _ScheduledJobsViewState extends State<ScheduledJobsView> {
     required bool isCompact,
   }) {
     final manualExpiry = job.isExpiryJob ? provider.lastManualExpiryRun : null;
-    final latestMatchingLog = _findLatestLogForJob(report.recentLogs, job.name);
+    final latestMatchingLog = report.latestLogForJob(job.name);
+    final logTime = latestMatchingLog?.effectiveTimestamp;
+    final jobTime = job.lastRunTime;
 
-    final lastRunText = manualExpiry != null
+    // Pair live job status and persisted execution log only when they describe
+    // the same run. Otherwise pick whichever source is newer so timestamp,
+    // duration, status, and output/error always belong to one execution.
+    final isLogMatchingLiveJob = latestMatchingLog != null &&
+        jobTime != null &&
+        logTime != null &&
+        !latestMatchingLog.isFailed &&
+        latestMatchingLog.status == job.lastRunStatus &&
+        logTime.difference(jobTime).abs() <= const Duration(seconds: 5);
+    final logIsNewerThanJob = latestMatchingLog != null &&
+        !isLogMatchingLiveJob &&
+        (jobTime == null ||
+            (logTime != null && logTime.isAfter(jobTime)) ||
+            (latestMatchingLog.isFailed &&
+                job.lastRunStatus == 'failed' &&
+                logTime != null &&
+                !logTime.isBefore(jobTime)));
+    final latestServerTime = logIsNewerThanJob ? logTime : (jobTime ?? logTime);
+    final useManualExpiry = manualExpiry != null &&
+        (latestServerTime == null ||
+            manualExpiry.completedAt.isAfter(latestServerTime));
+
+    final lastRunText = useManualExpiry
         ? manualExpiry.formattedCompletedAt
-        : job.lastRunTime != null
-            ? job.formattedLastRunTime
-            : (latestMatchingLog?.formattedStartedAt ?? '—');
+        : logIsNewerThanJob
+            ? latestMatchingLog.formattedEffectiveTimestamp
+            : job.lastRunTime != null
+                ? job.formattedLastRunTime
+                : '—';
 
-    final durationText = manualExpiry != null
+    final matchingDurationMs = (logIsNewerThanJob || isLogMatchingLiveJob)
+        ? latestMatchingLog.durationMs
+        : null;
+    final durationText = useManualExpiry
         ? '${manualExpiry.durationMs} ms · Success'
-        : latestMatchingLog?.durationMs != null
-            ? '${latestMatchingLog!.durationMs} ms · ${latestMatchingLog.statusLabel}'
-            : job.formattedLastRunStatus;
+        : matchingDurationMs != null
+            ? '$matchingDurationMs ms · ${latestMatchingLog!.statusLabel}'
+            : '—';
 
     final windowMonths = job.expiryWindowMonths;
     final metric3Label = windowMonths != null ? 'WINDOW' : 'STATUS';
     final metric3Value = windowMonths != null
         ? '$windowMonths ${windowMonths == 1 ? 'Month' : 'Months'}'
-        : job.formattedLastRunStatus;
+        : logIsNewerThanJob
+            ? latestMatchingLog.statusLabel
+            : job.formattedLastRunStatus;
 
-    final desktopOutput = manualExpiry != null
+    final desktopOutput = useManualExpiry
         ? 'Last output: ${manualExpiry.desktopSummary}'
-        : job.lastRunStats.isNotEmpty
-            ? 'Last output: ${job.formattedStatsSummary}'
-            : (latestMatchingLog != null
-                ? 'Last output: ${latestMatchingLog.summaryOrError}'
-                : 'No execution output recorded yet.');
+        : logIsNewerThanJob
+            ? 'Last output: ${latestMatchingLog.summaryOrError}'
+            : (job.lastRunStats.isNotEmpty && job.lastRunStatus != 'failed')
+                ? 'Last output: ${job.formattedStatsSummary}'
+                : (isLogMatchingLiveJob
+                    ? 'Last output: ${latestMatchingLog.summaryOrError}'
+                    : 'No execution output recorded yet.');
 
-    final compactMetaLine1 = manualExpiry != null
+    final compactMetaLine1 = useManualExpiry
         ? 'Last run: ${manualExpiry.formattedCompletedAt} (${manualExpiry.durationMs} ms)'
-        : latestMatchingLog?.durationMs != null
-            ? 'Last run: $lastRunText (${latestMatchingLog!.durationMs} ms)'
+        : matchingDurationMs != null
+            ? 'Last run: $lastRunText ($matchingDurationMs ms)'
             : 'Last run: $lastRunText';
 
-    final compactMetaLine2 = manualExpiry != null
+    final compactMetaLine2 = useManualExpiry
         ? manualExpiry.compactSummary
-        : job.lastRunStats.isNotEmpty
-            ? job.formattedStatsSummary
-            : (latestMatchingLog != null
-                ? latestMatchingLog.summaryOrError
-                : 'No execution output recorded yet.');
+        : logIsNewerThanJob
+            ? latestMatchingLog.summaryOrError
+            : (job.lastRunStats.isNotEmpty && job.lastRunStatus != 'failed')
+                ? job.formattedStatsSummary
+                : (isLogMatchingLiveJob
+                    ? latestMatchingLog.summaryOrError
+                    : 'No execution output recorded yet.');
 
     final canRunExpiry = job.isExpiryJob && provider.canTriggerManualSweeps;
 
@@ -602,7 +773,9 @@ class _ScheduledJobsViewState extends State<ScheduledJobsView> {
       metric3Value: metric3Value,
       outputLine: desktopOutput,
       footerNote: job.isExpiryJob
-          ? 'Startup catch-up enabled · Concurrency locked'
+          ? (job.isScheduled
+              ? 'Startup catch-up enabled · Scheduler concurrency locked'
+              : 'Scheduler not registered · Manual sweep available')
           : 'Managed by background scheduler',
       actionButton: canRunExpiry
           ? MmButton(
@@ -629,9 +802,7 @@ class _ScheduledJobsViewState extends State<ScheduledJobsView> {
     const fallbackJob = RegisteredJobStatusModel(
       name: 'expiryJob',
       isScheduled: false,
-      cronExpression: '0 6 * * *',
-      timezone: 'Asia/Colombo',
-      expiryWindowMonths: 7,
+      cronExpression: 'Not registered',
     );
     return _buildRegisteredJobCard(
       provider: provider,
@@ -734,16 +905,6 @@ class _ScheduledJobsViewState extends State<ScheduledJobsView> {
     );
   }
 
-  JobExecutionLogModel? _findLatestLogForJob(
-    List<JobExecutionLogModel> logs,
-    String jobName,
-  ) {
-    for (final log in logs) {
-      if (log.jobName == jobName) return log;
-    }
-    return null;
-  }
-
   // ---------------------------------------------------------------------------
   // Section 3: Job Execution History (Desktop & Mobile)
   // ---------------------------------------------------------------------------
@@ -816,7 +977,7 @@ class _ScheduledJobsViewState extends State<ScheduledJobsView> {
                     ),
                     const SizedBox(height: MmSpacing.xxs),
                     Text(
-                      'Recent background cron executions, startup catch-ups, and manual maintenance sweeps.',
+                      'Recent persisted scheduler executions (cron & startup catch-ups). On-demand sweeps update card telemetry for this session.',
                       style: MmTypography.bodySmall,
                     ),
                   ],
@@ -853,7 +1014,7 @@ class _ScheduledJobsViewState extends State<ScheduledJobsView> {
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  for (final opt in _desktopStatusFilters)
+                  for (final opt in _statusFilters)
                     _JobFilterChip(
                       key: Key('jobs_status_filter_${opt.code}'),
                       label: opt.label,
@@ -938,18 +1099,19 @@ class _ScheduledJobsViewState extends State<ScheduledJobsView> {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              for (var i = 0; i < _mobileStatusFilters.length; i++) ...[
+              for (var i = 0; i < _statusFilters.length; i++) ...[
                 if (i > 0) const SizedBox(width: 6),
                 _JobFilterChip(
-                  key: Key('jobs_status_filter_${_mobileStatusFilters[i].code}'),
-                  label: _mobileStatusFilters[i].label,
-                  selected:
-                      provider.jobStatusFilter == _mobileStatusFilters[i].code,
+                  key: Key('jobs_status_filter_${_statusFilters[i].code}'),
+                  label: _statusFilters[i].label,
+                  selected: provider.jobStatusFilter == _statusFilters[i].code,
                   isMobileTouchTarget: true,
-                  onTap: () => provider
-                      .setJobStatusFilter(_mobileStatusFilters[i].code),
+                  onTap: () =>
+                      provider.setJobStatusFilter(_statusFilters[i].code),
                 ),
               ],
+              const SizedBox(width: MmSpacing.sm),
+              _buildJobNameDropdown(provider, isMobileTouchTarget: true),
             ],
           ),
         ),
@@ -963,7 +1125,10 @@ class _ScheduledJobsViewState extends State<ScheduledJobsView> {
     );
   }
 
-  Widget _buildJobNameDropdown(AdminWorkspaceProvider provider) {
+  Widget _buildJobNameDropdown(
+    AdminWorkspaceProvider provider, {
+    bool isMobileTouchTarget = false,
+  }) {
     final jobNames = provider.availableJobNames;
     final selected =
         provider.selectedJobNameFilter == 'ALL' ||
@@ -971,44 +1136,48 @@ class _ScheduledJobsViewState extends State<ScheduledJobsView> {
             ? provider.selectedJobNameFilter
             : 'ALL';
 
-    return Container(
-      height: 34,
-      padding: const EdgeInsets.symmetric(horizontal: MmSpacing.md),
-      decoration: BoxDecoration(
-        color: MmColors.bgSurface,
-        borderRadius: BorderRadius.circular(MmRadius.md),
-        border: Border.all(
-          color: MmColors.borderDefault,
-          width: MmElevation.strokeThin,
-        ),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          key: const Key('jobs_name_filter_dropdown'),
-          value: selected,
-          isDense: true,
-          style: MmTypography.labelMedium.copyWith(color: MmColors.textPrimary),
-          icon: const Icon(
-            Icons.keyboard_arrow_down_rounded,
-            size: 16,
-            color: MmColors.textSecondary,
+    return Semantics(
+      label: 'Filter executions by job name',
+      child: Container(
+        height: isMobileTouchTarget ? 48 : 34,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: MmSpacing.md),
+        decoration: BoxDecoration(
+          color: MmColors.bgSurface,
+          borderRadius: BorderRadius.circular(MmRadius.md),
+          border: Border.all(
+            color: MmColors.borderDefault,
+            width: MmElevation.strokeThin,
           ),
-          items: [
-            const DropdownMenuItem<String>(
-              value: 'ALL',
-              child: Text('All Jobs'),
+        ),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<String>(
+            key: const Key('jobs_name_filter_dropdown'),
+            value: selected,
+            isDense: !isMobileTouchTarget,
+            style: MmTypography.labelMedium.copyWith(color: MmColors.textPrimary),
+            icon: const Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 16,
+              color: MmColors.textSecondary,
             ),
-            for (final name in jobNames)
-              DropdownMenuItem<String>(
-                value: name,
-                child: Text(name),
+            items: [
+              const DropdownMenuItem<String>(
+                value: 'ALL',
+                child: Text('All Jobs'),
               ),
-          ],
-          onChanged: (next) {
-            if (next != null) {
-              provider.setSelectedJobNameFilter(next);
-            }
-          },
+              for (final name in jobNames)
+                DropdownMenuItem<String>(
+                  value: name,
+                  child: Text(name),
+                ),
+            ],
+            onChanged: (next) {
+              if (next != null) {
+                provider.setSelectedJobNameFilter(next);
+              }
+            },
+          ),
         ),
       ),
     );
@@ -1723,17 +1892,22 @@ class _JobFilterChip extends StatelessWidget {
       ),
     );
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(MmRadius.full),
-        child: isMobileTouchTarget
-            ? ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: Center(widthFactor: 1.0, child: pill),
-              )
-            : pill,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(MmRadius.full),
+          child: isMobileTouchTarget
+              ? ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Center(widthFactor: 1.0, child: pill),
+                )
+              : pill,
+        ),
       ),
     );
   }

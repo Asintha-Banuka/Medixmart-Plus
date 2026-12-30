@@ -56,6 +56,7 @@ class AdminWorkspaceProvider extends ChangeNotifier {
   int _auditSeq = 0;
   int _jobsSeq = 0;
   int _resetEpoch = 0;
+  bool _isDisposed = false;
 
   AdminWorkspaceProvider({
     required AdminSettingsService service,
@@ -101,6 +102,13 @@ class AdminWorkspaceProvider extends ChangeNotifier {
   ManualSweepSnapshot? get lastManualExpiryRun => _lastManualExpiryRun;
   ManualSweepSnapshot? get lastManualLowStockRun => _lastManualLowStockRun;
   bool get canTriggerManualSweeps => _alertService != null;
+  DateTime get currentTime => _clock();
+
+  void _safeNotify() {
+    if (!_isDisposed) {
+      notifyListeners();
+    }
+  }
 
   List<String> get availableJobNames =>
       _jobsReport?.distinctJobNames ?? const [];
@@ -346,29 +354,36 @@ class AdminWorkspaceProvider extends ChangeNotifier {
       _isRefreshingJobs = true;
     }
     _jobsError = null;
-    notifyListeners();
+    _safeNotify();
 
     try {
       final report = await _service.fetchJobsStatus();
-      if (epoch != _resetEpoch || seq != _jobsSeq) return;
+      if (epoch != _resetEpoch || seq != _jobsSeq || _isDisposed) return;
       _jobsReport = report;
       _hasLoadedJobs = true;
       _jobsError = null;
+      if (_lastManualExpiryRun != null) {
+        final serverExpiryTime = report.latestTimestampForJob('expiryJob');
+        if (serverExpiryTime != null &&
+            !_lastManualExpiryRun!.completedAt.isAfter(serverExpiryTime)) {
+          _lastManualExpiryRun = null;
+        }
+      }
       if (_selectedJobNameFilter != 'ALL' &&
           !report.distinctJobNames.contains(_selectedJobNameFilter)) {
         _selectedJobNameFilter = 'ALL';
       }
     } on ApiException catch (e) {
-      if (epoch != _resetEpoch || seq != _jobsSeq) return;
+      if (epoch != _resetEpoch || seq != _jobsSeq || _isDisposed) return;
       _jobsError = e.message;
     } catch (_) {
-      if (epoch != _resetEpoch || seq != _jobsSeq) return;
+      if (epoch != _resetEpoch || seq != _jobsSeq || _isDisposed) return;
       _jobsError = 'Unable to load scheduled jobs status. Please try again.';
     } finally {
-      if (epoch == _resetEpoch && seq == _jobsSeq) {
+      if (epoch == _resetEpoch && seq == _jobsSeq && !_isDisposed) {
         _isLoadingJobs = false;
         _isRefreshingJobs = false;
-        notifyListeners();
+        _safeNotify();
       }
     }
   }
@@ -395,14 +410,14 @@ class AdminWorkspaceProvider extends ChangeNotifier {
     final epoch = _resetEpoch;
     final stopwatch = Stopwatch()..start();
     _isRunningExpiryCheck = true;
-    notifyListeners();
+    _safeNotify();
 
     try {
       final result = await alertService.runExpiryCheck(
         monthsAhead: monthsAhead,
       );
       stopwatch.stop();
-      if (epoch != _resetEpoch) return result;
+      if (epoch != _resetEpoch || _isDisposed) return result;
 
       _lastManualExpiryRun = ManualSweepSnapshot(
         completedAt: _clock(),
@@ -416,9 +431,9 @@ class AdminWorkspaceProvider extends ChangeNotifier {
       await _loadJobsStatus(initial: false);
       return result;
     } finally {
-      if (epoch == _resetEpoch) {
+      if (epoch == _resetEpoch && !_isDisposed) {
         _isRunningExpiryCheck = false;
-        notifyListeners();
+        _safeNotify();
       }
     }
   }
@@ -445,12 +460,12 @@ class AdminWorkspaceProvider extends ChangeNotifier {
     final epoch = _resetEpoch;
     final stopwatch = Stopwatch()..start();
     _isRunningLowStockScan = true;
-    notifyListeners();
+    _safeNotify();
 
     try {
       final result = await alertService.runLowStockScan();
       stopwatch.stop();
-      if (epoch != _resetEpoch) return result;
+      if (epoch != _resetEpoch || _isDisposed) return result;
 
       final alertWord = result.alertsCreated == 1 ? 'alert' : 'alerts';
       _lastManualLowStockRun = ManualSweepSnapshot(
@@ -466,9 +481,9 @@ class AdminWorkspaceProvider extends ChangeNotifier {
       await _loadJobsStatus(initial: false);
       return result;
     } finally {
-      if (epoch == _resetEpoch) {
+      if (epoch == _resetEpoch && !_isDisposed) {
         _isRunningLowStockScan = false;
-        notifyListeners();
+        _safeNotify();
       }
     }
   }
@@ -506,6 +521,12 @@ class AdminWorkspaceProvider extends ChangeNotifier {
     _isRunningLowStockScan = false;
     _lastManualExpiryRun = null;
     _lastManualLowStockRun = null;
-    notifyListeners();
+    _safeNotify();
+  }
+
+  @override
+  void dispose() {
+    _isDisposed = true;
+    super.dispose();
   }
 }

@@ -6,6 +6,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
 import '../../config/app_assets.dart';
 import '../../config/app_theme.dart';
+import '../../models/admin_models.dart';
 import '../../models/alert_model.dart';
 import '../../models/dashboard_models.dart';
 import '../../models/sale_model.dart';
@@ -467,7 +468,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             if (ws.auditLogsError != null || !ws.hasLoadedAuditLogs) {
               unawaited(ws.refreshAuditLogs());
             }
-            if (ws.jobsError != null || !ws.hasLoadedJobs) {
+            if (ws.jobsError != null ||
+                (ws.activeTab == AdminWorkspaceTab.scheduledJobs &&
+                    !ws.hasLoadedJobs)) {
               unawaited(ws.refreshJobsStatus());
             }
           }

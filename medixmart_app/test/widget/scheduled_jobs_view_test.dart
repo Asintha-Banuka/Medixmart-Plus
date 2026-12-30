@@ -140,11 +140,21 @@ class _FakeJobsAdminService extends AdminSettingsService {
     );
   }
 
+  bool failNextFetch = false;
+
   @override
   Future<JobsObservabilityReportModel> fetchJobsStatus() async {
     fetchJobsCount++;
     if (fetchCompleter != null) {
       return fetchCompleter!.future;
+    }
+    if (failNextFetch) {
+      failNextFetch = false;
+      throw const ApiException(
+        code: 'INTERNAL_ERROR',
+        message: 'Live refresh timed out.',
+        statusCode: 503,
+      );
     }
     return report;
   }
@@ -172,11 +182,21 @@ class _FakeJobsAlertService extends AlertService {
   int expiryRunCount = 0;
   int lowStockRunCount = 0;
 
+  bool failExpiry = false;
+  bool failLowStock = false;
+
   @override
   Future<ExpiryCheckResult> runExpiryCheck({int? monthsAhead}) async {
     expiryRunCount++;
     if (expiryCompleter != null) {
       return expiryCompleter!.future;
+    }
+    if (failExpiry) {
+      throw const ApiException(
+        code: 'INTERNAL_ERROR',
+        message: 'Expiry engine failed on server.',
+        statusCode: 500,
+      );
     }
     return const ExpiryCheckResult(
       message: 'Expiry check complete.',
@@ -189,6 +209,13 @@ class _FakeJobsAlertService extends AlertService {
   @override
   Future<LowStockScanResult> runLowStockScan() async {
     lowStockRunCount++;
+    if (failLowStock) {
+      throw const ApiException(
+        code: 'INTERNAL_ERROR',
+        message: 'Low-stock scan failed on server.',
+        statusCode: 500,
+      );
+    }
     return const LowStockScanResult(
       message: 'Low-stock check completed.',
       medicinesChecked: 142,
@@ -279,6 +306,7 @@ void main() {
     expect(find.text('01 Registered'), findsOneWidget);
     expect(find.text('0 running now'), findsOneWidget);
     expect(find.text('LAST SCHEDULED RUN'), findsOneWidget);
+    expect(find.text('Today, 06:00'), findsOneWidget);
     expect(find.text('Completed'), findsOneWidget);
     expect(find.text('RECENT EXECUTIONS (4)'), findsOneWidget);
     expect(find.text('2 / 4 Succeeded'), findsOneWidget);
@@ -293,11 +321,11 @@ void main() {
     expect(find.byKey(const Key('jobs_run_expiry_button')), findsOneWidget);
     expect(find.byKey(const Key('jobs_run_low_stock_button')), findsOneWidget);
 
-    // Execution history header with cleaned subtitle (no raw API endpoint)
+    // Execution history header with accurate session/scheduler copy (no raw API endpoint)
     expect(find.text('Job Execution History'), findsOneWidget);
     expect(
       find.text(
-        'Recent background cron executions, startup catch-ups, and manual maintenance sweeps.',
+        'Recent persisted scheduler executions (cron & startup catch-ups). On-demand sweeps update card telemetry for this session.',
       ),
       findsOneWidget,
     );
@@ -614,5 +642,332 @@ void main() {
     expect(find.byKey(const Key('scheduled_jobs_view')), findsNothing);
     expect(find.text('Change Password'), findsOneWidget);
     expect(adminService.fetchJobsCount, 0);
+  });
+
+  testWidgets(
+      'Renders inline refresh error banner when refresh fails after initial load and recovers on Retry',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final adminService = _FakeJobsAdminService();
+    final workspace = AdminWorkspaceProvider(
+      service: adminService,
+      alertService: _FakeJobsAlertService(),
+    )..setActiveTab(AdminWorkspaceTab.scheduledJobs);
+
+    await tester.pumpWidget(
+      _buildHarness(
+        authProvider: _makeAuthProvider(role: 'admin'),
+        staffProvider: StaffUserProvider(service: _FakeStaffUserService()),
+        workspaceProvider: workspace,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('jobs_refresh_error_banner')), findsNothing);
+
+    // Subsequent Refresh fails while keeping previously loaded report visible
+    adminService.failNextFetch = true;
+    await tester.tap(find.byKey(const Key('staff_refresh_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('jobs_refresh_error_banner')), findsOneWidget);
+    expect(
+      find.textContaining('Live refresh timed out.'),
+      findsOneWidget,
+    );
+    expect(find.text('Daily Expiry Check'), findsOneWidget);
+
+    // Retry clears the banner cleanly
+    await tester.tap(find.byKey(const Key('jobs_refresh_error_retry_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('jobs_refresh_error_banner')), findsNothing);
+  });
+
+  testWidgets(
+      'Two-job backend payload renders birthdayJob without duplicate DURATION/STATUS and aligns failed expiryJob card telemetry to newest run',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final adminService = _FakeJobsAdminService(
+      initialReport: JobsObservabilityReportModel(
+        activeCount: 2,
+        anyRunning: false,
+        jobs: [
+          // Backend expiryJob failed at 07:00 while keeping 06:00 lastRunTime/lastRunStats
+          RegisteredJobStatusModel(
+            name: 'expiryJob',
+            isScheduled: true,
+            isRunning: false,
+            cronExpression: '0 6 * * *',
+            timezone: 'Asia/Colombo',
+            expiryWindowMonths: 7,
+            lastRunTime: DateTime(2026, 12, 5, 6, 0),
+            lastRunStatus: 'failed',
+            lastRunStats: const {
+              'expired_alerts_created': 9,
+              'warning_alerts_created': 9,
+              'alerts_auto_resolved': 9,
+            },
+          ),
+          // Backend birthdayJob succeeded at 08:00 without writing job_execution_logs
+          RegisteredJobStatusModel(
+            name: 'birthdayJob',
+            isScheduled: true,
+            isRunning: false,
+            cronExpression: '0 8 * * *',
+            timezone: 'Asia/Colombo',
+            lastRunTime: DateTime(2026, 12, 5, 8, 0),
+            lastRunStatus: 'success',
+          ),
+        ],
+        recentLogs: [
+          JobExecutionLogModel(
+            id: 50,
+            jobName: 'expiryJob',
+            triggerSource: 'cron',
+            status: 'failed',
+            errorMessage: 'Connection lost during expiry query',
+            durationMs: 501,
+            startedAt: DateTime(2026, 12, 5, 7, 0),
+            completedAt: DateTime(2026, 12, 5, 7, 0, 1),
+          ),
+        ],
+      ),
+    );
+    final workspace = AdminWorkspaceProvider(
+      service: adminService,
+      alertService: _FakeJobsAlertService(),
+      clock: () => DateTime(2026, 12, 5, 9, 0),
+    )..setActiveTab(AdminWorkspaceTab.scheduledJobs);
+
+    await tester.pumpWidget(
+      _buildHarness(
+        authProvider: _makeAuthProvider(role: 'admin'),
+        staffProvider: StaffUserProvider(service: _FakeStaffUserService()),
+        workspaceProvider: workspace,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Global KPI pairs birthdayJob's 08:00 timestamp with Completed (not expiryJob's Failed log)
+    final lastRunKpi = find.byKey(const Key('jobs_kpi_last_run'));
+    expect(
+      find.descendant(of: lastRunKpi, matching: find.text('Today, 08:00')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: lastRunKpi, matching: find.text('Completed')),
+      findsOneWidget,
+    );
+
+    // expiryJob card shows the newer 07:00 failed log instead of stale 06:00 success stats
+    final expiryCard = find.byKey(const Key('jobs_card_expiryJob'));
+    expect(
+      find.descendant(of: expiryCard, matching: find.text('2026-12-05 07:00')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: expiryCard, matching: find.text('501 ms · Failed')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: expiryCard,
+        matching: find.text('Last output: Connection lost during expiry query'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: expiryCard,
+        matching: find.textContaining('9 expired'),
+      ),
+      findsNothing,
+    );
+
+    // birthdayJob card shows '—' for DURATION and 'Success' once under STATUS
+    final birthdayCard = find.byKey(const Key('jobs_card_birthdayJob'));
+    expect(
+      find.descendant(of: birthdayCard, matching: find.text('—')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: birthdayCard, matching: find.text('Success')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+      'Newer server run supersedes session lastManualExpiryRun and search input stays synced across tab switches',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final adminService = _FakeJobsAdminService();
+    final workspace = AdminWorkspaceProvider(
+      service: adminService,
+      alertService: _FakeJobsAlertService(),
+      clock: () => DateTime(2026, 12, 5, 16, 45),
+    )..setActiveTab(AdminWorkspaceTab.scheduledJobs);
+
+    await tester.pumpWidget(
+      _buildHarness(
+        authProvider: _makeAuthProvider(role: 'admin'),
+        staffProvider: StaffUserProvider(service: _FakeStaffUserService()),
+        workspaceProvider: workspace,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Run manual expiry check -> shows manual telemetry
+    await tester.tap(find.byKey(const Key('jobs_run_expiry_button')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Last output: 2 expired · 5 return-window warnings · 1 auto-resolved',
+      ),
+      findsOneWidget,
+    );
+
+    // Server later reports a newer cron run at 18:00 -> supersedes manual snapshot
+    adminService.report = JobsObservabilityReportModel(
+      activeCount: 1,
+      anyRunning: false,
+      jobs: [
+        RegisteredJobStatusModel(
+          name: 'expiryJob',
+          isScheduled: true,
+          isRunning: false,
+          cronExpression: '0 6 * * *',
+          timezone: 'Asia/Colombo',
+          expiryWindowMonths: 7,
+          lastRunTime: DateTime(2026, 12, 5, 18, 0),
+          lastRunStatus: 'success',
+          lastRunStats: const {
+            'expired_alerts_created': 0,
+            'warning_alerts_created': 1,
+            'alerts_auto_resolved': 3,
+          },
+        ),
+      ],
+      recentLogs: const [],
+    );
+    await tester.tap(find.byKey(const Key('staff_refresh_button')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Last output: 0 expired · 1 return-window warnings · 3 auto-resolved',
+      ),
+      findsOneWidget,
+    );
+
+    // Type search query, switch to Settings, switch back -> search input still matches
+    await tester.enterText(
+      find.byKey(const Key('jobs_search_bar')),
+      'birthday',
+    );
+    await tester.pumpAndSettle();
+    expect(workspace.jobSearchQuery, 'birthday');
+
+    await tester.tap(find.byKey(const Key('admin_tab_settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('admin_tab_jobs')));
+    await tester.pumpAndSettle();
+
+    final textField = tester.widget<TextField>(
+      find.descendant(
+        of: find.byKey(const Key('jobs_search_bar')),
+        matching: find.byType(TextField),
+      ),
+    );
+    expect(textField.controller?.text, 'birthday');
+  });
+
+  testWidgets(
+      'Mobile history exposes job-name filter dropdown with consistent chip order, and fallback card avoids fabricated schedule metadata when expiryJob is unregistered',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final adminService = _FakeJobsAdminService(
+      initialReport: JobsObservabilityReportModel(
+        activeCount: 1,
+        anyRunning: false,
+        jobs: [
+          RegisteredJobStatusModel(
+            name: 'birthdayJob',
+            isScheduled: true,
+            cronExpression: '0 8 * * *',
+            timezone: 'Asia/Colombo',
+            lastRunTime: DateTime(2026, 12, 5, 8, 0),
+            lastRunStatus: 'success',
+          ),
+        ],
+        recentLogs: [
+          JobExecutionLogModel(
+            id: 60,
+            jobName: 'expiryJob',
+            triggerSource: 'cron',
+            status: 'success',
+            startedAt: DateTime(2026, 12, 5, 6, 0),
+          ),
+          JobExecutionLogModel(
+            id: 59,
+            jobName: 'birthdayJob',
+            triggerSource: 'cron',
+            status: 'skipped',
+            startedAt: DateTime(2026, 12, 4, 8, 0),
+          ),
+        ],
+      ),
+    );
+    final alertService = _FakeJobsAlertService()..failExpiry = true;
+    final workspace = AdminWorkspaceProvider(
+      service: adminService,
+      alertService: alertService,
+    )..setActiveTab(AdminWorkspaceTab.scheduledJobs);
+
+    await tester.pumpWidget(
+      _buildHarness(
+        authProvider: _makeAuthProvider(role: 'admin'),
+        staffProvider: StaffUserProvider(service: _FakeStaffUserService()),
+        workspaceProvider: workspace,
+        showMenuButton: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Unregistered expiryJob fallback still exposes manual Run Expiry Check without fake 0 6 * * * cron
+    expect(find.byKey(const Key('jobs_card_expiryJob')), findsOneWidget);
+    expect(find.textContaining('Not registered'), findsOneWidget);
+    expect(find.textContaining('0 6 * * *'), findsNothing);
+    expect(find.byKey(const Key('jobs_run_expiry_button')), findsOneWidget);
+
+    // Mobile history exposes job-name filter dropdown & consistent Running-before-Skipped order
+    expect(find.byKey(const Key('jobs_name_filter_dropdown')), findsOneWidget);
+    final runningX = tester
+        .getTopLeft(find.byKey(const Key('jobs_status_filter_running')))
+        .dx;
+    final skippedX = tester
+        .getTopLeft(find.byKey(const Key('jobs_status_filter_skipped')))
+        .dx;
+    expect(runningX, lessThan(skippedX));
+
+    // Manual sweep API error shows snackbar and unlocks controls
+    await tester.ensureVisible(find.byKey(const Key('jobs_run_expiry_button')));
+    await tester.tap(find.byKey(const Key('jobs_run_expiry_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Expiry engine failed on server.'), findsOneWidget);
+    expect(workspace.isRunningJobAction, isFalse);
   });
 }
