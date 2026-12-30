@@ -1,27 +1,56 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../services/api_client.dart';
 import '../../services/customer_service.dart';
 
-Future<Customer?> showCustomerPicker(BuildContext context) =>
-    showDialog<Customer>(context: context, builder: (_) => const _CustomerPicker());
+Future<Customer?> showCustomerPicker(
+  BuildContext context, {
+  CustomerService? service,
+}) {
+  final providedService = service ?? context.read<CustomerService?>();
+  final sharedClient =
+      providedService == null ? context.read<ApiClient?>() : null;
+  return showDialog<Customer>(
+    context: context,
+    builder: (_) => _CustomerPicker(
+      service: providedService ??
+          (sharedClient != null ? CustomerService(sharedClient) : null),
+    ),
+  );
+}
 
 class _CustomerPicker extends StatefulWidget {
-  const _CustomerPicker();
+  final CustomerService? service;
+  const _CustomerPicker({this.service});
   @override
   State<_CustomerPicker> createState() => _CustomerPickerState();
 }
 
 class _CustomerPickerState extends State<_CustomerPicker> {
-  final _service = CustomerService(ApiClient());
+  late final CustomerService _service;
+  ApiClient? _ownedFallbackClient;
   final _search = TextEditingController();
   List<Customer> _rows = [];
   String? _error;
   bool _loading = false;
   int _request = 0;
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    if (widget.service != null) {
+      _service = widget.service!;
+    } else {
+      _ownedFallbackClient = ApiClient();
+      _service = CustomerService(_ownedFallbackClient!);
+    }
+    _load();
+  }
   @override
-  void dispose() { _search.dispose(); super.dispose(); }
+  void dispose() {
+    _search.dispose();
+    _ownedFallbackClient?.close();
+    super.dispose();
+  }
 
   Future<void> _load() async {
     final request = ++_request;

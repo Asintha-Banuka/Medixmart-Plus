@@ -28,6 +28,7 @@ import 'package:medixmart_app/providers/staff_user_provider.dart';
 import 'package:medixmart_app/providers/supplier_provider.dart';
 import 'package:medixmart_app/screens/administration/staff_account_dialog.dart';
 import 'package:medixmart_app/screens/administration/staff_security_screen.dart';
+import 'package:medixmart_app/screens/credit/outstanding_credit_screen.dart';
 import 'package:medixmart_app/screens/dashboard/admin_dashboard_screen.dart';
 import 'package:medixmart_app/screens/medicines/category_modal.dart';
 import 'package:medixmart_app/screens/medicines/medicine_form_dialog.dart';
@@ -36,6 +37,7 @@ import 'package:medixmart_app/services/admin_settings_service.dart';
 import 'package:medixmart_app/services/alert_service.dart';
 import 'package:medixmart_app/services/api_client.dart';
 import 'package:medixmart_app/services/auth_service.dart';
+import 'package:medixmart_app/services/customer_service.dart';
 import 'package:medixmart_app/services/medicine_service.dart';
 import 'package:medixmart_app/services/sale_service.dart';
 import 'package:medixmart_app/services/staff_user_service.dart';
@@ -1006,6 +1008,174 @@ void main() {
       await tester.pumpAndSettle();
       expect(jobsStatusCalls, 1);
       expect(workspaceProvider.hasLoadedJobs, isTrue);
+    });
+
+    testWidgets(
+        'CustomersScreen and OutstandingCreditScreen recover automatically via MmServerStatusBanner Retry',
+        (tester) async {
+      final storage = _InMemoryStorage()
+        ..store[AuthProvider.tokenStorageKey] = 'jwt';
+      var isOffline = true;
+      var customerFetches = 0;
+      var creditFetches = 0;
+
+      final apiHttpClient = MockClient((request) async {
+        if (request.url.path.endsWith('/customers/outstanding-credit')) {
+          creditFetches++;
+          if (isOffline) {
+            throw const SocketException('Connection refused');
+          }
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': [
+                {
+                  'id': 1,
+                  'name': 'Recovered Debtor',
+                  'phone': '0775551234',
+                  'current_balance': '750.00',
+                  'last_payment_date': null,
+                },
+              ],
+              'meta': {'total': 750},
+            }),
+            200,
+          );
+        }
+        if (request.url.path.endsWith('/customers')) {
+          customerFetches++;
+          if (isOffline) {
+            throw const SocketException('Connection refused');
+          }
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': [
+                {
+                  'id': 1,
+                  'name': 'Recovered Customer',
+                  'phone': '0775551234',
+                  'date_of_birth': null,
+                  'credit_limit': '5000.00',
+                  'current_balance': '750.00',
+                },
+              ],
+              'meta': {'hasNextPage': false},
+            }),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'success': true, 'data': const []}), 200);
+      });
+
+      final healthHttpClient = MockClient((_) async {
+        if (isOffline) {
+          throw const SocketException('Connection refused');
+        }
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'status': 'healthy',
+            'uptimeSeconds': 100,
+            'database': {'connected': true, 'database': 'medixmart_db'},
+          }),
+          200,
+        );
+      });
+
+      late final ServerConfigProvider serverConfig;
+      final apiClient = ApiClient(
+        httpClient: apiHttpClient,
+        tokenStorage: storage,
+        baseUrlOverride: 'http://127.0.0.1:3000/api',
+        onConnectivityFailure: (error) =>
+            serverConfig.reportConnectivityFailure(message: error.message),
+        onConnectivityRestored: () => serverConfig.reportConnectivityRestored(),
+      );
+      final adminService =
+          AdminSettingsService(apiClient, healthHttpClient: healthHttpClient);
+      serverConfig =
+          ServerConfigProvider(storage: storage, service: adminService);
+      final customerService = CustomerService(apiClient);
+      final dashboardProvider = DashboardProvider()..selectNavItem('customers');
+      final authProvider = AuthProvider(
+        tokenStorage: storage,
+        initialStatus: AuthStatus.authenticated,
+        initialUser: const UserModel(id: 1, username: 'admin', role: 'admin'),
+        initialToken: 'jwt',
+      );
+
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<ApiClient>.value(value: apiClient),
+            Provider<CustomerService>.value(value: customerService),
+            ChangeNotifierProvider.value(value: authProvider),
+            ChangeNotifierProvider.value(value: dashboardProvider),
+            ChangeNotifierProvider.value(value: serverConfig),
+            ChangeNotifierProvider(
+              create: (_) => MedicineProvider(
+                service: _ControlledMedicineService(),
+              ),
+            ),
+            ChangeNotifierProvider(
+              create: (_) => SupplierProvider(
+                service: _ControlledSupplierService(),
+              ),
+            ),
+            ChangeNotifierProvider(
+              create: (_) => AlertProvider(service: _StubAlertService()),
+            ),
+            ChangeNotifierProvider(
+              create: (_) => PosProvider(
+                saleService: _ControlledSaleService(),
+                medicineService: _ControlledMedicineService(),
+              ),
+            ),
+            ChangeNotifierProvider(
+              create: (_) => AdminWorkspaceProvider(service: adminService),
+            ),
+            ChangeNotifierProvider(
+              create: (_) => StaffUserProvider(
+                service: StaffUserService(apiClient),
+              ),
+            ),
+          ],
+          child: const MaterialApp(home: AdminDashboardScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Outage during Customers load triggers global server status banner
+      expect(customerFetches, 1);
+      expect(find.byKey(const Key('server_status_banner')), findsOneWidget);
+
+      // Server recovers -> clicking Retry clears banner and auto-reloads CustomersScreen
+      isOffline = false;
+      await tester.tap(find.byKey(const Key('server_status_retry_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('server_status_banner')), findsNothing);
+      expect(customerFetches, 2);
+      expect(find.text('Recovered Customer'), findsOneWidget);
+
+      // Push OutstandingCreditScreen during a new outage -> banner appears & Retry recovers
+      isOffline = true;
+      await tester.tap(find.text('Outstanding credit'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OutstandingCreditScreen), findsOneWidget);
+      expect(creditFetches, 1);
+      expect(find.byKey(const Key('server_status_banner')), findsOneWidget);
+
+      isOffline = false;
+      await tester.tap(find.byKey(const Key('server_status_retry_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('server_status_banner')), findsNothing);
+      expect(creditFetches, 2);
+      expect(find.text('Recovered Debtor'), findsOneWidget);
+      expect(find.text('Total: Rs. 750.00'), findsOneWidget);
     });
   });
 }

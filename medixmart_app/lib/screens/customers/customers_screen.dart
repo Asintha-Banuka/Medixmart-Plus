@@ -1,6 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../providers/dashboard_provider.dart';
 import '../../services/api_client.dart';
 import '../../services/customer_service.dart';
+import '../../utils/keyboard_shortcuts.dart';
 import '../credit/outstanding_credit_screen.dart';
 
 class CustomersScreen extends StatefulWidget {
@@ -16,7 +20,10 @@ class CustomersScreen extends StatefulWidget {
 
 class _CustomersScreenState extends State<CustomersScreen> {
   late final CustomerService _service;
+  ApiClient? _ownedFallbackClient;
   final _search = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  VoidCallback? _unregisterShortcuts;
   List<Customer> _customers = [];
   bool _loading = true;
   String? _error;
@@ -25,8 +32,31 @@ class _CustomersScreenState extends State<CustomersScreen> {
   @override
   void initState() {
     super.initState();
-    _service = widget.service ?? CustomerService(ApiClient());
+    final provided = widget.service ?? context.read<CustomerService?>();
+    if (provided != null) {
+      _service = provided;
+    } else {
+      final sharedClient = context.read<ApiClient?>();
+      if (sharedClient != null) {
+        _service = CustomerService(sharedClient);
+      } else {
+        _ownedFallbackClient = ApiClient();
+        _service = CustomerService(_ownedFallbackClient!);
+      }
+    }
     _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _unregisterShortcuts?.call();
+    _unregisterShortcuts = MmShortcutScope.maybeOf(context)?.register(
+      MmWorkspaceShortcutRegistration(
+        resolveSearchFocusNode: () => _searchFocusNode,
+        onRefresh: () => unawaited(_load()),
+      ),
+    );
   }
 
   Future<void> _load() async {
@@ -52,10 +82,20 @@ class _CustomersScreenState extends State<CustomersScreen> {
     if (saved == true && mounted) await _load();
   }
 
-  void _showCredit() {
-    Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => OutstandingCreditScreen(service: _service),
+  Future<void> _showCredit() async {
+    var paymentRecorded = false;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => OutstandingCreditScreen(
+        service: _service,
+        onPaymentRecorded: () {
+          paymentRecorded = true;
+          context.read<DashboardProvider?>()?.markDirty();
+        },
+      ),
     ));
+    if (paymentRecorded && mounted) {
+      await _load();
+    }
   }
 
   void _showBirthdays() {
@@ -90,7 +130,10 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
   @override
   void dispose() {
+    _unregisterShortcuts?.call();
+    _searchFocusNode.dispose();
     _search.dispose();
+    _ownedFallbackClient?.close();
     super.dispose();
   }
 
@@ -116,6 +159,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
           const SizedBox(height: 16),
           TextField(
             controller: _search,
+            focusNode: _searchFocusNode,
             onSubmitted: (_) => _load(),
             decoration: InputDecoration(
               labelText: 'Search by name or phone',

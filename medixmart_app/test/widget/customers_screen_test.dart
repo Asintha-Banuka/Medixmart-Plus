@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:medixmart_app/providers/dashboard_provider.dart';
 import 'package:medixmart_app/screens/credit/outstanding_credit_screen.dart';
 import 'package:medixmart_app/screens/customers/customers_screen.dart';
 import 'package:medixmart_app/services/api_client.dart';
 import 'package:medixmart_app/services/customer_service.dart';
+import 'package:provider/provider.dart';
 
 class _FakeCustomers extends CustomerService {
   _FakeCustomers() : super(ApiClient());
@@ -41,6 +43,18 @@ class _FakeCustomers extends CustomerService {
   @override
   Future<void> recordPayment(int id, String amount, String method) async {
     lastAmount = amount;
+    final idx = rows.indexWhere((c) => c.id == id);
+    if (idx != -1) {
+      final current = rows[idx];
+      rows[idx] = Customer(
+        id: current.id,
+        name: current.name,
+        phone: current.phone,
+        dateOfBirth: current.dateOfBirth,
+        creditLimit: current.creditLimit,
+        balance: current.balance - double.parse(amount),
+      );
+    }
   }
 
   @override
@@ -122,5 +136,47 @@ void main() {
     expect(find.text('Total: Rs. 75.00'), findsOneWidget);
     expect(service.payments, 1);
     expect(service.reports, 2);
+  });
+
+  testWidgets(
+      'recording a payment marks DashboardProvider dirty and refreshes CustomersScreen on return',
+      (tester) async {
+    final service = _FakeCustomers();
+    final dashboardProvider = DashboardProvider(
+      customerService: service,
+      autoRefreshInterval: null,
+    );
+    addTearDown(dashboardProvider.dispose);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider<CustomerService>.value(value: service),
+          ChangeNotifierProvider<DashboardProvider>.value(
+            value: dashboardProvider,
+          ),
+        ],
+        child: const MaterialApp(home: Scaffold(body: CustomersScreen())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Balance: Rs. 100.00'), findsOneWidget);
+    expect(dashboardProvider.isDirty, isFalse);
+
+    await tester.tap(find.text('Outstanding credit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Record payment'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '25');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(dashboardProvider.isDirty, isTrue);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Balance: Rs. 75.00'), findsOneWidget);
   });
 }

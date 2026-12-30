@@ -18,6 +18,8 @@ import '../../providers/medicine_provider.dart';
 import '../../providers/pos_provider.dart';
 import '../../providers/staff_user_provider.dart';
 import '../../providers/supplier_provider.dart';
+import '../../services/api_client.dart';
+import '../../services/customer_service.dart';
 import '../../utils/formatters.dart';
 import '../../utils/keyboard_shortcuts.dart';
 import '../../widgets/alert_feed_item.dart';
@@ -35,6 +37,7 @@ import '../../widgets/pos_search_bar.dart';
 import '../../widgets/sidebar_nav_item.dart';
 import '../administration/staff_security_screen.dart';
 import '../alerts/alerts_screen.dart';
+import '../credit/outstanding_credit_screen.dart';
 import '../customers/customers_screen.dart';
 import '../medicines/medicines_screen.dart';
 import '../pos/pos_screen.dart';
@@ -319,7 +322,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       return _shortcutController.triggerSubmit();
     }
 
-    // Alt+1..7: switch authorized workspace modules; Alt+H: toggle POS Checkout/History
+    // Alt+1..8: switch authorized workspace modules; Alt+H: toggle POS Checkout/History
     if (isAlt && !isCtrl && !isShift && !isMeta) {
       if (key == LogicalKeyboardKey.digit1 ||
           key == LogicalKeyboardKey.numpad1) {
@@ -353,6 +356,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       }
       if (key == LogicalKeyboardKey.digit7 ||
           key == LogicalKeyboardKey.numpad7) {
+        _selectNavItem('customers');
+        return true;
+      }
+      if (key == LogicalKeyboardKey.digit8 ||
+          key == LogicalKeyboardKey.numpad8) {
         if (!_isAdminSession()) return false;
         _selectNavItem('administration');
         return true;
@@ -442,6 +450,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             (alerts.errorMessage != null || !alerts.hasLoadedOnce)) {
           unawaited(alerts.refresh());
         }
+      case 'customers':
+        _shortcutController.triggerRefresh();
       case 'checkout':
         final pos = context.read<PosProvider?>();
         if (pos != null) {
@@ -493,7 +503,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       dashboard.stopAutoRefresh();
     } else if (previousNavId == 'alerts' ||
         previousNavId == 'medicines' ||
-        previousNavId == 'receive_batches') {
+        previousNavId == 'receive_batches' ||
+        previousNavId == 'customers') {
       dashboard.markDirty();
     }
     dashboard.selectNavItem(navId);
@@ -562,6 +573,46 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       Navigator.of(context).maybePop();
     }
     _selectNavItem('administration');
+  }
+
+  Future<void> _openOutstandingCredit() async {
+    final dashboard = context.read<DashboardProvider>();
+    final providedService =
+        context.read<CustomerService?>() ?? dashboard.customerService;
+    final sharedClient =
+        providedService == null ? context.read<ApiClient?>() : null;
+    final service = providedService ??
+        (sharedClient != null ? CustomerService(sharedClient) : null);
+    if (service == null) {
+      _selectNavItem('customers');
+      return;
+    }
+
+    var paymentRecorded = false;
+    dashboard.stopAutoRefresh();
+    try {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => OutstandingCreditScreen(
+            service: service,
+            onPaymentRecorded: () {
+              paymentRecorded = true;
+              dashboard.markDirty();
+            },
+          ),
+        ),
+      );
+    } finally {
+      if (mounted &&
+          context.read<AuthProvider?>()?.isAuthenticated == true &&
+          dashboard.selectedNavId == 'dashboard' &&
+          dashboard.isLiveMode) {
+        dashboard.startAutoRefresh(onTick: _handleAutoRefreshTick);
+        if (paymentRecorded || dashboard.isDirty) {
+          unawaited(dashboard.refresh(silent: true));
+        }
+      }
+    }
   }
 
   @override
@@ -695,11 +746,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   } else if (metric == KpiMetricType.expiring7M) {
                     _openAlertsWithFilter(AlertType.expiryWarning);
                   } else if (metric == KpiMetricType.creditDue) {
-                    _openPosHistoryWithFilters(
-                      paymentStatus: context
-                          .read<DashboardProvider>()
-                          .preferredCreditDrilldownStatus,
-                    );
+                    final dashboard = context.read<DashboardProvider>();
+                    if (dashboard.usesCustomerCreditLedger) {
+                      unawaited(_openOutstandingCredit());
+                    } else {
+                      _openPosHistoryWithFilters(
+                        paymentStatus: dashboard.preferredCreditDrilldownStatus,
+                      );
+                    }
                   }
                 },
                 onWatchlistRowTap: (_) => _selectNavItem('medicines'),
@@ -1192,8 +1246,10 @@ class _DashboardMainArea extends StatelessWidget {
             (isAuthenticated &&
                 !dashboardProvider.hasLoadedSales &&
                 !dashboardProvider.hasLoadedWatchlist &&
+                !dashboardProvider.hasLoadedCredit &&
                 dashboardProvider.salesError == null &&
-                dashboardProvider.watchlistError == null));
+                dashboardProvider.watchlistError == null &&
+                dashboardProvider.creditError == null));
 
     final isAlertsInitialLoading = isLiveMode &&
         alertProvider != null &&
@@ -1309,6 +1365,17 @@ class _DashboardMainArea extends StatelessWidget {
                                   availableWidth: bodyContentWidth,
                                   onKpiTap: onKpiTap,
                                 ),
+                                if (isLiveMode &&
+                                    dashboardProvider.creditError != null) ...[
+                                  const SizedBox(height: MmSpacing.md),
+                                  _SectionInlineErrorBanner(
+                                    key: const Key(
+                                      'dashboard_credit_error_banner',
+                                    ),
+                                    message: dashboardProvider.creditError!,
+                                    onRetry: onRetryDashboard,
+                                  ),
+                                ],
                                 const SizedBox(height: MmSpacing.xl),
 
                                 // Analytics & Alerts Section (`46:486`)
