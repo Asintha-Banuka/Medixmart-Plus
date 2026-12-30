@@ -863,5 +863,149 @@ void main() {
       await tester.pumpAndSettle();
       expect(workspaceProvider.activeTab, AdminWorkspaceTab.settings);
     });
+
+    testWidgets(
+        'Server reconnect on Administration keeps Scheduled Jobs lazy unless Scheduled Jobs tab is active',
+        (WidgetTester tester) async {
+      final storage = _InMemoryStorage()
+        ..store[AuthProvider.tokenStorageKey] = 'jwt';
+      var jobsStatusCalls = 0;
+
+      final mockClient = MockClient((request) async {
+        if (request.url.path.endsWith('/jobs/status')) {
+          jobsStatusCalls++;
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'activeCount': 1,
+                'anyRunning': false,
+                'jobs': const {},
+                'recentLogs': const [],
+              },
+            }),
+            200,
+          );
+        }
+        if (request.url.path.endsWith('/admin/settings')) {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'settings': {
+                  'pharmacy_name': 'Medixmart Plus',
+                  'default_reorder_level': 10,
+                  'expiry_alert_months': 7,
+                  'currency_code': 'LKR',
+                },
+              },
+            }),
+            200,
+          );
+        }
+        if (request.url.path.endsWith('/admin/audit-logs')) {
+          return http.Response(
+            jsonEncode({'success': true, 'data': {'logs': const []}}),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'users': [
+                {'id': 1, 'username': 'admin', 'role': 'admin', 'is_active': true},
+              ],
+            },
+          }),
+          200,
+        );
+      });
+
+      final mockHealth = MockClient((_) async {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'status': 'healthy',
+            'uptimeSeconds': 100,
+            'database': {'connected': true, 'database': 'medixmart_db'},
+          }),
+          200,
+        );
+      });
+
+      final apiClient = ApiClient(
+        httpClient: mockClient,
+        tokenStorage: storage,
+        baseUrlOverride: 'http://127.0.0.1:3000/api',
+      );
+      final adminService =
+          AdminSettingsService(apiClient, healthHttpClient: mockHealth);
+      final serverConfig =
+          ServerConfigProvider(storage: storage, service: adminService);
+      final workspaceProvider = AdminWorkspaceProvider(service: adminService);
+      final dashboardProvider = DashboardProvider()
+        ..selectNavItem('administration');
+      final authProvider = AuthProvider(
+        tokenStorage: storage,
+        initialStatus: AuthStatus.authenticated,
+        initialUser: const UserModel(id: 1, username: 'admin', role: 'admin'),
+        initialToken: 'jwt',
+      );
+
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: authProvider),
+            ChangeNotifierProvider.value(value: dashboardProvider),
+            ChangeNotifierProvider.value(value: serverConfig),
+            ChangeNotifierProvider.value(value: workspaceProvider),
+            ChangeNotifierProvider(
+              create: (_) => StaffUserProvider(
+                service: StaffUserService(apiClient),
+              ),
+            ),
+            ChangeNotifierProvider(
+              create: (_) => AlertProvider(service: _StubAlertService()),
+            ),
+            ChangeNotifierProvider(
+              create: (_) => MedicineProvider(
+                service: _ControlledMedicineService(),
+              ),
+            ),
+            ChangeNotifierProvider(
+              create: (_) => SupplierProvider(
+                service: _ControlledSupplierService(),
+              ),
+            ),
+            ChangeNotifierProvider(
+              create: (_) => PosProvider(
+                saleService: _ControlledSaleService(),
+                medicineService: _ControlledMedicineService(),
+              ),
+            ),
+          ],
+          child: const MaterialApp(home: AdminDashboardScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Reconnect while on Staff & Security tab must NOT eagerly load /jobs/status
+      serverConfig.reportConnectivityFailure(message: 'Offline');
+      await tester.pump();
+      await serverConfig.retryConnection();
+      await tester.pumpAndSettle();
+      expect(jobsStatusCalls, 0);
+      expect(workspaceProvider.hasLoadedJobs, isFalse);
+
+      // Switch to Scheduled Jobs tab -> loads once, then fail & reconnect recovers
+      await tester.tap(find.byKey(const Key('admin_tab_jobs')));
+      await tester.pumpAndSettle();
+      expect(jobsStatusCalls, 1);
+      expect(workspaceProvider.hasLoadedJobs, isTrue);
+    });
   });
 }

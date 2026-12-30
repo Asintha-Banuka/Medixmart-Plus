@@ -149,7 +149,14 @@ class _MedixmartAppState extends State<MedixmartApp> {
 
     _ownsAdminWorkspaceProvider = widget.adminWorkspaceProvider == null;
     _adminWorkspaceProvider = widget.adminWorkspaceProvider ??
-        AdminWorkspaceProvider(service: _adminSettingsService);
+        AdminWorkspaceProvider(
+          service: _adminSettingsService,
+          alertService: _alertService,
+          onAlertEngineCompleted: () {
+            unawaited(_alertProvider.syncAfterAlertMutation());
+            _dashboardProvider.markDirty();
+          },
+        );
 
     _ownsServerConfigProvider = widget.serverConfigProvider == null;
     _serverConfigProvider = widget.serverConfigProvider ??
