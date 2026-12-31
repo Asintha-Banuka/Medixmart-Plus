@@ -1,9 +1,18 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../providers/dashboard_provider.dart';
 import '../../services/customer_service.dart';
+import '../../widgets/mm_server_status_banner.dart';
 
 class OutstandingCreditScreen extends StatefulWidget {
   final CustomerService service;
-  const OutstandingCreditScreen({super.key, required this.service});
+  final VoidCallback? onPaymentRecorded;
+  const OutstandingCreditScreen({
+    super.key,
+    required this.service,
+    this.onPaymentRecorded,
+  });
   @override
   State<OutstandingCreditScreen> createState() => _OutstandingCreditScreenState();
 }
@@ -39,50 +48,62 @@ class _OutstandingCreditScreenState extends State<OutstandingCreditScreen> {
       barrierDismissible: false,
       builder: (_) => _PaymentDialog(service: widget.service, customer: customer),
     );
-    if (saved == true && mounted) await _load();
+    if (saved == true && mounted) {
+      widget.onPaymentRecorded?.call();
+      context.read<DashboardProvider?>()?.markDirty();
+      await _load();
+    }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Outstanding credit')),
-    body: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        TextField(
-          controller: _search,
-          onSubmitted: (_) => _load(),
-          decoration: InputDecoration(
-            labelText: 'Search name or phone',
-            suffixIcon: IconButton(onPressed: _load, icon: const Icon(Icons.search)),
+    body: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        MmServerStatusBanner(onReconnected: () => unawaited(_load())),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              TextField(
+                controller: _search,
+                onSubmitted: (_) => _load(),
+                decoration: InputDecoration(
+                  labelText: 'Search name or phone',
+                  suffixIcon: IconButton(onPressed: _load, icon: const Icon(Icons.search)),
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (_report != null)
+                Text('Total: Rs. ${_report!.total.toStringAsFixed(2)}',
+                    style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 12),
+              Expanded(child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null
+                      ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          Text(_error!), TextButton(onPressed: _load, child: const Text('Retry')),
+                        ]))
+                      : (_report?.customers.isEmpty ?? true)
+                          ? const Center(child: Text('No outstanding credit found.'))
+                          : ListView.builder(
+                              itemCount: _report!.customers.length,
+                              itemBuilder: (context, index) {
+                                final c = _report!.customers[index];
+                                final date = c.lastPayment?.split('T').first ?? 'None';
+                                return Card(child: ListTile(
+                                  title: Text(c.name),
+                                  subtitle: Text('${c.phone}\nRs. ${c.balance.toStringAsFixed(2)} · Last payment: $date'),
+                                  isThreeLine: true,
+                                  trailing: TextButton(onPressed: () => _record(c), child: const Text('Record payment')),
+                                ));
+                              },
+                            )),
+            ]),
           ),
         ),
-        const SizedBox(height: 12),
-        if (_report != null)
-          Text('Total: Rs. ${_report!.total.toStringAsFixed(2)}',
-              style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 12),
-        Expanded(child: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _error != null
-                ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Text(_error!), TextButton(onPressed: _load, child: const Text('Retry')),
-                  ]))
-                : (_report?.customers.isEmpty ?? true)
-                    ? const Center(child: Text('No outstanding credit found.'))
-                    : ListView.builder(
-                        itemCount: _report!.customers.length,
-                        itemBuilder: (context, index) {
-                          final c = _report!.customers[index];
-                          final date = c.lastPayment?.split('T').first ?? 'None';
-                          return Card(child: ListTile(
-                            title: Text(c.name),
-                            subtitle: Text('${c.phone}\nRs. ${c.balance.toStringAsFixed(2)} · Last payment: $date'),
-                            isThreeLine: true,
-                            trailing: TextButton(onPressed: () => _record(c), child: const Text('Record payment')),
-                          ));
-                        },
-                      )),
-      ]),
+      ],
     ),
   );
 }
