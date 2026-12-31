@@ -11,18 +11,18 @@ Use this guide during a supervised practice session in a training database. Use 
 ## 2. Add or update a customer
 
 1. Select **Add customer**.
-2. Enter the customer's name and phone number. Enter the agreed credit limit. Date of birth is optional.
+2. Enter the customer's name and phone number. The credit limit defaults to **5000.00**. Replace it with the agreed limit, or enter **0.00** for a cash-only customer. Date of birth is optional.
 3. Select **Save** and check that the customer appears in the directory.
-4. To edit a record, search by name or phone, select the edit icon on the matching row, make the change and select **Save**.
+4. To edit a record, search by name or phone. Press **Enter** or select the search icon, then select the edit icon on the matching row, make the change and select **Save**.
 
 Check the phone number before saving. If the app reports a duplicate, search for the existing customer first.
 
 ## 3. Practise a sale
 
-1. Open the POS and add the required items to the cart.
+1. Open **Checkout** to reach **POS Checkout** and add the required items to the cart.
 2. Check the items, quantities and total.
-3. For a cash sale, choose cash and complete the payment. Review the receipt.
-4. For a credit sale, assign the registered customer using the customer picker. Confirm the customer and credit details, then complete the sale using the credit payment option.
+3. For a cash sale, choose **Cash**, check the amount tendered and select **Complete Sale** once. Review the receipt.
+4. For a credit sale, select **Credit**, then **Assign**. Select **Find registered customer**, search by name or phone and press **Enter** or select the search icon. Select the matching customer, then **Assign Customer**. Check the balance and limit before selecting **Complete Sale**. Use **Split** when part of the total is paid now and the rest goes to credit. See [checkout and receipts](checkout-and-receipts.md).
 5. Check the receipt and the customer's updated balance in **Customers** or **Outstanding credit**.
 
 If the checkout result is unclear, check sales history before trying again. Ask the supervisor to help confirm the sale if needed.
@@ -30,7 +30,7 @@ If the checkout result is unclear, check sales history before trying again. Ask 
 ## 4. Record a credit payment
 
 1. Open **Customers**, then **Outstanding credit**.
-2. Find the customer by name or phone. The list shows the highest balances first.
+2. Find the customer by name or phone. Press **Enter** or select the search icon to submit the search. The list shows the highest balances first.
 3. Select **Record payment** on the matching row.
 4. Enter the amount received and select Cash, Card or Bank transfer.
 5. Select **Save** once. Check the updated balance and total.
@@ -39,18 +39,20 @@ The amount must be greater than zero and no more than the outstanding balance. A
 
 ## 5. Birthday reminders
 
-Open **Customers** and select **Today’s birthdays** to see customers with a birthday today. The current system creates staff reminders. Sending a message to a customer requires an agreed delivery service and the pharmacy's approval.
+Open **Customers** and select **Today’s birthdays** to see customers with a birthday today. A customer needs a recorded date of birth to appear. Staff reminders also appear in **Alerts** under **Birthday**, with a preview on the **Dashboard**. Sending a message to a customer requires an agreed delivery service and the pharmacy's approval.
 
 ## 6. Hands-on session
 
 Ask each trainee to complete these steps using fictional records.
 
-1. Sign in and add a customer with a credit limit of Rs. 100.
-2. Search for the customer and edit the name.
-3. Complete a cash practice sale, then a credit practice sale within the limit.
-4. Find the credit sale's customer in **Outstanding credit** and record a partial payment.
-5. Verify the remaining balance and explain where to find today's birthdays.
-6. Record questions and feedback using the [training feedback sheet](customer-training-feedback.md).
+1. Prepare [sample inventory](../../scripts/data-import/README.md) in the training database. Training Tablets 500 mg at Rs. 20.00 is suitable. See [checkout and receipts](checkout-and-receipts.md) for receipt printing, PDF and reopening invoices from Sales History.
+2. Sign in and add a customer with a credit limit of Rs. 100.
+3. Search for the customer and edit the name.
+4. Complete a cash practice sale, then a credit practice sale within the limit.
+5. Find the credit sale's customer in **Outstanding credit** and record a partial payment.
+6. Verify the remaining balance. Record the final repayment and check that the customer disappears from **Outstanding credit**.
+7. Set the fictional customer's birth day and month to today and check **Today’s birthdays**. With a supervisor, try an over-limit credit sale or an over-balance payment and confirm it is refused.
+8. Record questions and feedback using the [training feedback sheet](customer-training-feedback.md).
 
 Use the [quick reference](customer-credit-quick-reference.md) at the counter during practice.
 

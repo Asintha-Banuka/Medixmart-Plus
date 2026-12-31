@@ -8,6 +8,7 @@ Complete this sheet during the supervised session. Use fictional customer inform
 | Trainer | |
 | Staff participant | |
 | App version | |
+| Device / platform (Windows / Android) | |
 
 | Practice task | Completed / needs help | Notes |
 | --- | --- | --- |
