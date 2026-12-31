@@ -17,13 +17,18 @@ import 'services/alert_service.dart';
 import 'services/api_client.dart';
 import 'services/auth_service.dart';
 import 'services/customer_service.dart';
+import 'services/firebase_messaging_check.dart';
 import 'services/medicine_service.dart';
 import 'services/sale_service.dart';
 import 'services/staff_user_service.dart';
 import 'services/supplier_service.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(const MedixmartApp());
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(prepareFirebaseMessagingCheck());
+  });
 }
 
 class MedixmartApp extends StatefulWidget {
