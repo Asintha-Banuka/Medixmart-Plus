@@ -34,8 +34,8 @@ Record actual results during the supervised session. Use fictional records and a
 
 ## Feedback and follow-up
 
-| Observation or request | Next action | Owner | Status |
-| --- | --- | --- | --- |
-| | | | |
+| Observation or request | Next action | Owner | Follow-up date | Status |
+| --- | --- | --- | --- | --- |
+| | | | | |
 
 Trainer and participant can review the notes together at the end of the session.

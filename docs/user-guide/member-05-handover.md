@@ -16,8 +16,9 @@ Use this checklist with the pharmacy supervisor. Keep practice records in the tr
 1. Ask each participant to sign in, add a fictional customer and find the record.
 2. Have them complete a cash sale and a credit sale, then reopen the receipts in Sales History.
 3. Have them record a partial payment and check the remaining balance.
-4. Show the birthday reminder locations and the date-of-birth requirement.
-5. Record results and requests on the [feedback sheet](customer-training-feedback.md). Record the session date, trainer and participant with their permission.
+4. Have them record the remaining payment on the same fictional account. Verify that the balance reaches zero and that the customer disappears from **Outstanding credit**.
+5. Show the birthday reminder locations and the date-of-birth requirement.
+6. Record results and requests on the [feedback sheet](customer-training-feedback.md). Record the session date, trainer and participant with their permission.
 
 ## Open handover items
 
