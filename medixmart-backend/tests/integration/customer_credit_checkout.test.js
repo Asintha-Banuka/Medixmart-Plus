@@ -144,24 +144,25 @@ test('Member 4 checkout and customer repayments through authenticated APIs',
         assert.ok(db.pool.options.max >= 3,
           'Concurrent repayments need at least three pool connections');
         const blocker = await db.getClient();
-        let completion;
+        const repaymentRequests = [];
         let coordinationError;
         let waitingReaders = [];
-        let completed = false;
+        let completedCount = 0;
         try {
           await blocker.query('BEGIN');
           await blocker.query('SELECT id FROM customers WHERE id=$1 FOR UPDATE', [second]);
           // Hold the customer row until both HTTP handlers are waiting to read it.
-          completion = Promise.all([
-            pay(second, '30.00').timeout({ response: 15000, deadline: 20000 }),
-            pay(second, '30.00').timeout({ response: 15000, deadline: 20000 })
-          ]).then(results => {
-            completed = true;
-            return { results };
-          }, error => {
-            completed = true;
-            return { error };
-          });
+          repaymentRequests.push(
+            Promise.resolve(pay(second, '30.00').timeout({ response: 15000, deadline: 20000 })),
+            Promise.resolve(pay(second, '30.00').timeout({ response: 15000, deadline: 20000 }))
+          );
+          // Observe early rejections without abandoning the other request.
+          for (const repayment of repaymentRequests) {
+            void repayment.then(
+              () => { completedCount++; },
+              () => { completedCount++; }
+            );
+          }
           const deadline = Date.now() + 8000;
           do {
             // Activity statistics otherwise retain the first snapshot in this transaction.
@@ -173,23 +174,36 @@ test('Member 4 checkout and customer repayments through authenticated APIs',
             waitingReaders = activity.rows.filter(row => /^\s*SELECT\b/i.test(row.query));
             if (waitingReaders.length === 2) break;
             await new Promise(resolve => setTimeout(resolve, 20));
-          } while (Date.now() < deadline && !completed);
+          } while (Date.now() < deadline && completedCount === 0);
           assert.equal(waitingReaders.length, 2,
             'Both repayment transactions must wait on the held customer row before release');
-          assert.equal(completed, false, 'Neither repayment may complete before release');
+          assert.equal(completedCount, 0, 'Neither repayment may complete before release');
           const payments = await blocker.query(
             'SELECT count(*)::int AS n FROM credit_payments WHERE customer_id=$1', [second]);
           assert.equal(payments.rows[0].n, 0);
         } catch (error) {
           coordinationError = error;
         } finally {
-          try { await blocker.query('ROLLBACK'); } finally { blocker.release(); }
+          try {
+            await blocker.query('ROLLBACK');
+          } catch (error) {
+            coordinationError = coordinationError
+              ? new AggregateError([coordinationError, error], 'Coordination and rollback failed')
+              : error;
+          } finally {
+            blocker.release();
+          }
         }
-        // Drain both requests even when an assertion fails, before closing the pool.
-        const outcome = completion ? await completion : {};
+        // Always wait for each request after releasing the row, including failures.
+        const outcomes = await Promise.allSettled(repaymentRequests);
+        const failures = outcomes.filter(outcome => outcome.status === 'rejected')
+          .map(outcome => outcome.reason);
+        if (failures.length > 0) {
+          if (coordinationError) failures.push(coordinationError);
+          throw new AggregateError(failures, 'Repayment requests failed after both settled');
+        }
         if (coordinationError) throw coordinationError;
-        if (outcome.error) throw outcome.error;
-        const results = outcome.results;
+        const results = outcomes.map(outcome => outcome.value);
         assert.deepEqual(results.map(r => r.status).sort(), [201, 400]);
         assert.equal(await balance(second), 10);
         assert.equal((await storedPayments(second)).length, 1);
