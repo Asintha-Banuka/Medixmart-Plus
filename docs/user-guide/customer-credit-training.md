@@ -52,4 +52,40 @@ Ask each trainee to complete these steps using fictional records.
 5. Verify the remaining balance and explain where to find today's birthdays.
 6. Record questions and feedback using the [training feedback sheet](customer-training-feedback.md).
 
-Use the [quick reference](customer-credit-quick-reference.md) at the counter during practice. Capture approved screenshots using fictional data during the training session and add them to this guide after confirming the installed screens.
+Use the [quick reference](customer-credit-quick-reference.md) at the counter during practice.
+
+## 7. Local training screenshots
+
+These screenshots show the local training build. The customer named Training Demo and its phone number are fictional. The receipt examples use Training Tablets. Two Rs. 20 credit invoices were recorded during practice, followed by one Rs. 20 cash payment. The remaining balance is Rs. 20.
+
+### Customer directory
+
+![Customer directory with the fictional Training Demo record](images/customer-credit/customers-demo.jpg)
+
+### Add and edit a customer
+
+![Add customer form](images/customer-credit/add-customer.jpg)
+
+![Edit customer form with fictional details](images/customer-credit/edit-customer.jpg)
+
+### Checkout payment modes
+
+![POS checkout with Cash selected and an empty cart](images/customer-credit/checkout-cash-empty.jpg)
+
+![POS checkout with Credit selected and an empty cart](images/customer-credit/checkout-credit-empty.jpg)
+
+![Assign Customer dialog](images/customer-credit/assign-customer.jpg)
+
+### Outstanding credit
+
+![Outstanding credit report with no unpaid balances](images/customer-credit/outstanding-credit-empty.jpg)
+
+### Practice receipts and payment
+
+The cash receipt shows the amount paid immediately. The credit receipt shows the amount added to the customer's balance. After recording a partial payment, check the remaining balance and last payment date in **Outstanding credit**.
+
+![Cash training receipt marked Paid](images/customer-credit/training-cash-receipt.jpg)
+
+![Credit training receipt showing the amount added to credit](images/customer-credit/training-credit-receipt.jpg)
+
+![Outstanding credit showing the remaining balance after payment](images/customer-credit/training-payment-balance.jpg)
