@@ -12,6 +12,8 @@ flutter test test/unit/receipt_pdf_test.dart test/unit/pos_provider_test.dart te
 
 Follow the import runbook for the isolated PostgreSQL tests. A default run skips the database checks. Keep the disposable schema test away from live stock.
 
+For the authenticated customer, checkout and repayment API test, follow the [repayment verification guide](member-4-credit-repayment.md). Its local results cover backend behavior. Keep the manual device checks below open until completed.
+
 ## Staging and installed releases
 
 - [ ] With Member 3, preview and apply example.csv on clean staging. Verify two batches and 30 units. Prepare the [test customer](../user-guide/checkout-and-receipts.md#prepare-the-test-customer) and record its returned ID. Run the three staff exercises. Confirm 9 units, 100.00 customer debt and no invoice from the refused sale. Re-import and verify two skips and unchanged balances.
