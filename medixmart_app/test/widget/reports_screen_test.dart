@@ -140,7 +140,9 @@ void main() {
     );
     expect(stockChip.onSelected, isNull);
     expect(tester.widget<IconButton>(
-      find.byTooltip('Refresh report'),
+      find.byWidgetPredicate(
+        (widget) => widget is IconButton && widget.tooltip == 'Refresh report',
+      ),
     ).onPressed, isNull);
     expect(tester.widget<OutlinedButton>(
       find.widgetWithText(OutlinedButton, 'Download Excel'),
