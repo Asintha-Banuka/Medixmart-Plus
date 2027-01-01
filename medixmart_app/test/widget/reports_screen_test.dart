@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:medixmart_app/models/api_exception.dart';
@@ -78,4 +82,79 @@ void main() {
     expect(find.text('Server unavailable'), findsNothing);
     expect(find.text('No records for this report.'), findsOneWidget);
   });
+  testWidgets('CSV and Excel buttons pass correct bytes and file metadata', (tester) async {
+    final service = FakeReports();
+    final names = <String>[];
+    final types = <String>[];
+    final files = <Uint8List>[];
+    await tester.pumpWidget(MaterialApp(home: Scaffold(
+      body: ReportsScreen(service: service, fileSaver: (bytes, name, mime) async {
+        files.add(bytes);
+        names.add(name);
+        types.add(mime);
+        return name;
+      }),
+    )));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Download CSV'));
+    await tester.pumpAndSettle();
+    expect(names.single, startsWith('sales-'));
+    expect(names.single, endsWith('.csv'));
+    expect(types.single, 'text/csv;charset=utf-8');
+    expect(utf8.decode(files.single), contains('"Transactions",0'));
+
+    await tester.tap(find.text('Stock'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Download Excel'));
+    await tester.pumpAndSettle();
+    expect(names.last, startsWith('stock-'));
+    expect(names.last, endsWith('.xlsx'));
+    expect(types.last, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    final zip = ZipDecoder().decodeBytes(files.last);
+    final sheet = utf8.decode(zip.files.singleWhere(
+      (f) => f.name == 'xl/worksheets/sheet1.xml',
+    ).content);
+    expect(sheet, contains('Test medicine'));
+    expect(sheet, contains('Sellable units'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('export locks controls until saver completes and permits retry', (tester) async {
+    final service = FakeReports();
+    final pending = Completer<String>();
+    var attempts = 0;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(
+      body: ReportsScreen(service: service, fileSaver: (bytes, name, mime) {
+        attempts++;
+        if (attempts == 1) return pending.future;
+        return Future.value(name);
+      }),
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Download CSV'));
+    await tester.pump();
+    expect(find.text('Preparing report file…'), findsOneWidget);
+    final stockChip = tester.widget<ChoiceChip>(
+      find.widgetWithText(ChoiceChip, 'Stock'),
+    );
+    expect(stockChip.onSelected, isNull);
+    expect(tester.widget<IconButton>(
+      find.byTooltip('Refresh report'),
+    ).onPressed, isNull);
+    expect(tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, 'Download Excel'),
+    ).onPressed, isNull);
+
+    pending.completeError(StateError('Simulated file save failure'));
+    await tester.pumpAndSettle();
+    expect(find.text('Report export failed. Please retry.'), findsOneWidget);
+    expect(find.text('Preparing report file…'), findsNothing);
+    await tester.tap(find.text('Download CSV'));
+    await tester.pumpAndSettle();
+    expect(attempts, 2);
+    expect(service.salesCalls, 1);
+    expect(tester.takeException(), isNull);
+  });
+
 }
