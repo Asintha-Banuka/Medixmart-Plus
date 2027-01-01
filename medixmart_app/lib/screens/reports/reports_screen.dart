@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../models/api_exception.dart';
 import '../../services/report_service.dart';
+import '../../services/report_export.dart';
+import '../../services/report_download.dart';
 
 class ReportsScreen extends StatefulWidget {
   final ReportService service;
@@ -21,6 +23,7 @@ class ReportsScreen extends StatefulWidget {
 class _ReportsScreenState extends State<ReportsScreen> {
   bool _sales = true;
   bool _loading = false;
+  bool _exporting = false;
   ReportData? _data;
   String? _error;
   int _page = 0;
@@ -102,6 +105,38 @@ class _ReportsScreenState extends State<ReportsScreen> {
       }
     }
     return value?.toString() ?? '—';
+  }
+
+  Future<void> _export(bool excel) async {
+    final data = _data;
+    if (data == null || _loading || _exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final report = ReportExport.fromReport(
+        data, sales: _sales, from: _range.start, to: _range.end,
+      );
+      final stamp = DateTime.now().toUtc().microsecondsSinceEpoch;
+      final prefix = _sales
+          ? 'sales-${ReportService.dateString(_range.start)}-${ReportService.dateString(_range.end)}'
+          : 'stock';
+      final file = await saveReport(
+        excel ? report.xlsx() : report.csv(),
+        '$prefix-$stamp.${excel ? 'xlsx' : 'csv'}',
+        excel ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            : 'text/csv;charset=utf-8',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Export saved or download started: $file')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Report export failed. Please retry.')),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
   }
 
   Widget _totals(ReportData data) {
@@ -220,6 +255,23 @@ class _ReportsScreenState extends State<ReportsScreen> {
             TextButton(onPressed: _load, child: const Text('Retry')),
           ],
           if (data != null) ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _exporting ? null : () => _export(false),
+                  icon: const Icon(Icons.download),
+                  label: const Text('Download CSV'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _exporting ? null : () => _export(true),
+                  icon: const Icon(Icons.download),
+                  label: const Text('Download Excel'),
+                ),
+              ],
+            ),
+            if (_exporting) const LinearProgressIndicator(),
             _totals(data),
             const SizedBox(height: 16),
             _table(data),
