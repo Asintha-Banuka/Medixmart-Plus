@@ -53,14 +53,14 @@ router.get('/stock', asyncHandler(async (req, res) => {
   const result = await db.query(`
     SELECT m.id, m.name, c.name AS category, m.reorder_level,
       COALESCE(SUM(b.current_quantity), 0)::bigint AS total_stock,
-      COALESCE(SUM(b.current_quantity) FILTER (WHERE b.expiry_date > (CURRENT_TIMESTAMP AT TIME ZONE $1)::date), 0)::bigint AS sellable_stock
+      COALESCE(SUM(b.current_quantity) FILTER (WHERE b.expiry_date >= CURRENT_DATE), 0)::bigint AS sellable_stock
     FROM medicines m JOIN categories c ON c.id = m.category_id
     LEFT JOIN batches b ON b.medicine_id = m.id AND b.is_active = TRUE
     WHERE m.is_active = TRUE
     GROUP BY m.id, m.name, c.name, m.reorder_level
     ORDER BY m.name, m.id
     LIMIT 10001
-  `, [config.business.timezone]);
+  `, []);
   if (result.rows.length > 10000) throw new ValidationError('Stock report exceeds the supported row limit.');
   const rows = result.rows.map(row => ({ ...row, total_stock: Number(row.total_stock),
     sellable_stock: Number(row.sellable_stock), low_stock: Number(row.sellable_stock) <= row.reorder_level }));
