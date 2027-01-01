@@ -1,19 +1,26 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../../models/api_exception.dart';
 import '../../services/report_service.dart';
 import '../../services/report_export.dart';
 import '../../services/report_download.dart';
 
+typedef ReportFileSaver = Future<String> Function(
+  Uint8List bytes, String filename, String mime,
+);
+
 class ReportsScreen extends StatefulWidget {
   final ReportService service;
   final bool showMenuButton;
   final VoidCallback? onOpenDrawer;
+  final ReportFileSaver fileSaver;
 
   const ReportsScreen({
     super.key,
     required this.service,
     this.showMenuButton = false,
     this.onOpenDrawer,
+    this.fileSaver = saveReport,
   });
 
   @override
@@ -43,7 +50,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   Future<void> _load() async {
-    if (_loading) return;
+    if (_loading || _exporting) return;
     setState(() {
       _loading = true;
       _data = null;
@@ -66,12 +73,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   void _selectType(bool sales) {
-    if (_loading || _sales == sales) return;
+    if (_loading || _exporting || _sales == sales) return;
     setState(() => _sales = sales);
     _load();
   }
 
   Future<void> _chooseDates() async {
+    if (_loading || _exporting) return;
     final range = await showDateRangePicker(
       context: context,
       firstDate: DateTime(2000),
@@ -79,7 +87,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       initialDateRange: _range,
       helpText: 'Select sales report dates',
     );
-    if (!mounted || range == null) return;
+    if (!mounted || range == null || _loading || _exporting) return;
     setState(() => _range = range);
     await _load();
   }
@@ -119,7 +127,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       final prefix = _sales
           ? 'sales-${ReportService.dateString(_range.start)}-${ReportService.dateString(_range.end)}'
           : 'stock';
-      final file = await saveReport(
+      final file = await widget.fileSaver(
         excel ? report.xlsx() : report.csv(),
         '$prefix-$stamp.${excel ? 'xlsx' : 'csv'}',
         excel ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -231,19 +239,19 @@ class _ReportsScreenState extends State<ReportsScreen> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               ChoiceChip(label: const Text('Sales'), selected: _sales,
-                  onSelected: _loading ? null : (_) => _selectType(true)),
+                  onSelected: (_loading || _exporting) ? null : (_) => _selectType(true)),
               ChoiceChip(label: const Text('Stock'), selected: !_sales,
-                  onSelected: _loading ? null : (_) => _selectType(false)),
+                  onSelected: (_loading || _exporting) ? null : (_) => _selectType(false)),
               if (_sales)
                 OutlinedButton.icon(
-                  onPressed: _loading ? null : _chooseDates,
+                  onPressed: (_loading || _exporting) ? null : _chooseDates,
                   icon: const Icon(Icons.date_range),
                   label: Text('${ReportService.dateString(_range.start)} – '
                       '${ReportService.dateString(_range.end)}'),
                 ),
               IconButton(
                 tooltip: 'Refresh report',
-                onPressed: _loading ? null : _load,
+                onPressed: (_loading || _exporting) ? null : _load,
                 icon: const Icon(Icons.refresh),
               ),
             ],
@@ -271,7 +279,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 ),
               ],
             ),
-            if (_exporting) const LinearProgressIndicator(),
+            if (_exporting) ...[
+              const LinearProgressIndicator(semanticsLabel: 'Export in progress'),
+              const Text('Preparing report file…'),
+            ],
             _totals(data),
             const SizedBox(height: 16),
             _table(data),
