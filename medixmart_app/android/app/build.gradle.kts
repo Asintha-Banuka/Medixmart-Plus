@@ -1,5 +1,6 @@
 import java.io.File
 import java.io.FileInputStream
+import java.util.Base64
 import java.util.Properties
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
@@ -15,8 +16,21 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-if (file("google-services.json").isFile) {
+val firebaseMessagingCheck = providers.gradleProperty("dart-defines").orNull
+    ?.split(',')
+    ?.any { value ->
+        String(Base64.getDecoder().decode(value), Charsets.UTF_8) ==
+            "FIREBASE_MESSAGING_CHECK=true"
+    } == true
+
+if (firebaseMessagingCheck) {
+    if (!file("src/debug/google-services.json").isFile) {
+        throw GradleException("Place the test Firebase configuration in app/src/debug/google-services.json.")
+    }
     apply(plugin = "com.google.gms.google-services")
+    androidComponents.beforeVariants(androidComponents.selector().all()) { variant ->
+        if (variant.buildType != "debug") variant.enable = false
+    }
 }
 
 abstract class GenerateReleaseNetworkSecurityConfigTask : DefaultTask() {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'config/app_theme.dart';
@@ -26,9 +27,14 @@ import 'services/supplier_service.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const MedixmartApp());
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    unawaited(prepareFirebaseMessagingCheck());
-  });
+  if (kDebugMode &&
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android &&
+      const bool.fromEnvironment('FIREBASE_MESSAGING_CHECK')) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(prepareFirebaseMessagingCheck());
+    });
+  }
 }
 
 class MedixmartApp extends StatefulWidget {

@@ -1,6 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 /// Registers a configured Android device for a local Firebase Console check.
 Future<void> prepareFirebaseMessagingCheck() async {
@@ -28,6 +29,10 @@ Future<void> prepareFirebaseMessagingCheck() async {
     debugPrint(token == null
         ? 'Firebase check: no registration token was returned.'
         : 'Firebase check: device registered for notifications.');
+  } on FirebaseException catch (error) {
+    debugPrint('Firebase check failed (${error.code}).');
+  } on PlatformException catch (error) {
+    debugPrint('Firebase check failed (${error.code}).');
   } catch (error) {
     debugPrint('Firebase check failed (${error.runtimeType}).');
   }
