@@ -78,7 +78,8 @@ test('stock separates physical stock and sellable stock and includes threshold e
   const data = await h.handlers['/stock']({}, {});
   assert.deepEqual(data.rows.map(r => r.low_stock), [true, false, true]);
   assert.deepEqual(data.totals, { medicines: 3, total_stock: 32, sellable_stock: 17, low_stock: 2 });
-  assert.match(h.calls[0].sql, /b\.expiry_date >= CURRENT_DATE/);
+  assert.match(h.calls[0].sql, /b\.expiry_date >= \(CURRENT_TIMESTAMP AT TIME ZONE \$1\)::date/);
+  assert.equal(JSON.stringify(h.calls[0].params), JSON.stringify(['Asia/Colombo']));
   assert.match(h.calls[0].sql, /b\.is_active = TRUE/);
 });
 
