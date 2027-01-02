@@ -11,17 +11,6 @@ Use this checklist with the pharmacy supervisor. Keep practice records in the tr
 - [ ] Run a supervised session with pharmacy staff operating the app themselves.
 - [ ] Give staff the quick reference and collect their feedback and final requests.
 
-## Local build verification
-
-The following checks cover the Firebase experiment revision `d75e2f8`. See the [verification comment on PR #57](https://github.com/Dileesha001/Medixmart-Plus/pull/57#issuecomment-8298562227) for build conditions and package details.
-
-| Check | Verified result |
-| --- | --- |
-| Android debug with the Firebase check enabled | A physical Android phone received the test notification while the app was in the background. |
-| Android debug without Firebase configuration | The app started on the same phone. |
-| Android ARM64 release smoke build | The locally debug-signed APK excluded the Firebase test configuration. Firebase library components were still present. |
-| Windows x64 release build | The Medixmart executable built with the Firebase Core plugin linked statically. |
-
 ## Session record
 
 1. Ask each participant to sign in, add a fictional customer and find the record.
@@ -34,6 +23,17 @@ The following checks cover the Firebase experiment revision `d75e2f8`. See the [
 ## Open handover items
 
 - Confirm the staff session date and record completion and feedback with the supervisor.
-- Confirm the pharmacy's chosen birthday message delivery method and whether delivery has been demonstrated. The staff guide covers in-app reminders. External delivery remains unverified in this handover.
+- Confirm the pharmacy's chosen birthday message delivery method and verify that birthday wishes reach customers through that channel.
 - Record any outstanding requests, owners and follow-up dates on the feedback sheet.
 - Share the completed handover record with the project lead through the team's agreed channel.
+
+## Local build verification
+
+These checks apply to revision `d75e2f8` of the Firebase experiment in draft PR #57, which has not been merged into `dev`. See the [build verification](https://github.com/Dileesha001/Medixmart-Plus/pull/57#issuecomment-8298562227) for the build conditions and package details.
+
+| Check | Verified result |
+| --- | --- |
+| Android debug with the Firebase check enabled | A [manual Firebase Console test](https://github.com/Dileesha001/Medixmart-Plus/pull/57#issuecomment-8290415726) reached the staff debug build on a physical Android phone while the app was in the background. |
+| Android debug without Firebase configuration | The app started on the same phone. |
+| Android ARM64 release smoke build | The locally debug-signed APK excluded the Firebase test configuration. Firebase library components were still present. |
+| Windows x64 release build | The Medixmart executable built with the Firebase Core plugin linked statically. |

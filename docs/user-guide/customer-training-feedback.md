@@ -18,7 +18,7 @@ Record what the participant did and where they needed help. Use fictional record
 
 | ID | Task | Expected result | Actual result | Pass / needs follow-up |
 | --- | --- | --- | --- | --- |
-| C01 | Sign in, then add, edit and find a customer | Staff can open the customer directory, and the record shows the agreed limit after editing | | |
+| C01 | Sign in, then add, edit and find a customer | Staff can find the updated customer in the directory and confirm the agreed credit limit in **Edit customer** | | |
 | C02 | Complete a cash sale | Receipt shows Paid | | |
 | C03 | Complete a credit sale | Receipt shows the credit amount and the customer's balance increases | | |
 | C04 | Record a partial payment | Outstanding balance decreases by the payment amount | | |
