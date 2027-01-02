@@ -11,6 +11,17 @@ Use this checklist with the pharmacy supervisor. Keep practice records in the tr
 - [ ] Run a supervised session with pharmacy staff operating the app themselves.
 - [ ] Give staff the quick reference and collect their feedback and final requests.
 
+## Local build verification
+
+The following checks cover the Firebase experiment revision `d75e2f8`. See the [verification comment on PR #57](https://github.com/Dileesha001/Medixmart-Plus/pull/57#issuecomment-8298562227) for build conditions and package details.
+
+| Check | Verified result |
+| --- | --- |
+| Android debug with the Firebase check enabled | A physical Android phone received the test notification while the app was in the background. |
+| Android debug without Firebase configuration | The app started on the same phone. |
+| Android ARM64 release smoke build | The locally debug-signed APK excluded the Firebase test configuration. Firebase library components were still present. |
+| Windows x64 release build | The Medixmart executable built with the Firebase Core plugin linked statically. |
+
 ## Session record
 
 1. Ask each participant to sign in, add a fictional customer and find the record.
